@@ -780,6 +780,9 @@ ATURAN WAJIB:
 5. Tabel: `@TABLE_START`, pertahankan baris kelompok/judul tabel sebelum `KOLOM:` jika ada, header sebagai `KOLOM: A | B`, setiap baris data pipe-separated, lalu `@TABLE_END`. Jangan menghilangkan sel kosong atau menggabungkan kolom berbeda.
 6. Setiap token gambar berikut harus dipertahankan persis satu kali dan di urutan vertikal sumber. Letakkan token di antara paragraf sebelum dan sesudah gambar. Jangan mengganti/menerjemahkan token: {', '.join(all_image_tokens) if all_image_tokens else '(tidak ada gambar pada segmen ini)'}.
 7. Keluarkan semua halaman yang diminta, termasuk halaman yang hanya berisi gambar/tabel.
+8. Pertahankan batas paragraf. Gabungkan line-wrap yang masih merupakan satu paragraf, tetapi berikan satu baris kosong di antara paragraf logis.
+9. Jangan menyatukan unit hukum yang berbeda. Pertahankan awal Pasal, Ayat seperti (1)/(2), dan butir seperti a)/1. sebagai batas paragraf yang eksplisit. Jangan mengubah nomor pasal atau ayat.
+10. Jangan memindahkan teks dari satu halaman ke halaman lain. Marker @PAGE tetap menandai halaman sumber yang sebenarnya.
 {('8. Gunakan juga render visual tiap halaman untuk membaca struktur tabel/diagram dan posisi blok; jangan menimpa teks hasil ekstraksi tanpa bukti visual. ' if use_vision else '')}
 
 INPUT LAYOUT TERURUT:
@@ -917,34 +920,61 @@ def _rule_heading(line: str) -> str | None:
 
 
 def fallback_page_dsl(page_number: int, events: list[dict[str, Any]]) -> str:
-    """Conservative, deterministic structural labeling; never gold-standard output."""
+    """Conservative fallback preserving paragraph and legal-unit boundaries."""
     output = [f"@PAGE {page_number}"]
     title_written = False
+
+    def flush_paragraph(parts: list[str]) -> None:
+        text = " ".join(part.strip() for part in parts if part.strip()).strip()
+        if text:
+            output.append(text)
+        parts.clear()
+
     for event in events:
         if event["kind"] == "text":
-            for line in event["text"].splitlines():
-                line = line.strip()
+            paragraph_parts: list[str] = []
+            for raw_line in event["text"].splitlines():
+                line = raw_line.strip()
                 if not line:
+                    flush_paragraph(paragraph_parts)
                     continue
+
                 if page_number == 1 and not title_written and _looks_like_document_title(line):
+                    flush_paragraph(paragraph_parts)
                     output.append("@h0 " + line)
                     title_written = True
                     continue
-                tag = _rule_heading(line)
-                if tag:
-                    output.append(tag + " " + line)
-                else:
-                    output.append(line)
+
+                heading = _rule_heading(line)
+                if heading:
+                    flush_paragraph(paragraph_parts)
+                    output.append(heading + " " + line)
+                    continue
+
+                if paragraph_parts and re.match(
+                    r"^(?:Pasal\s+\d+[A-Za-z]?|(?:Ayat\s*)?\(\d+\)|"
+                    r"\d+[.)]\s+\S|[a-z][.)]\s+\S)",
+                    line,
+                    re.I,
+                ):
+                    flush_paragraph(paragraph_parts)
+                paragraph_parts.append(line)
+
+            flush_paragraph(paragraph_parts)
+            # Each extracted PDF text block is treated as a paragraph boundary.
+            output.append("")
         elif event["kind"] == "table":
-            rows = event["rows"]
             output.append("@TABLE_START")
+            rows = event["rows"]
             if rows:
                 output.append("KOLOM: " + " | ".join(rows[0]))
                 output.extend(" | ".join(row) for row in rows[1:])
             output.append("@TABLE_END")
+            output.append("")
         else:
             output.append(f"@IMAGE [{event['filename']} | page {page_number}, y={event['anchor_y']:.1f}]")
-    return "\n".join(output)
+            output.append("")
+    return "\n".join(output).rstrip()
 
 def validate_llm_output(text: str, page_events: dict[int, list[dict[str, Any]]]) -> str:
     text = text.strip()
@@ -1184,6 +1214,7 @@ def convert_one(pdf_path: Path, output_path: Path, args: argparse.Namespace, run
             chunk_file.write(json.dumps(chunk, ensure_ascii=False) + "\n")
 
     manifest_path = output_path.with_suffix(".manifest.json")
+    chunking_summary = summarize_rag_chunks(chunks, args.chunk_max_chars)
     manifest_path.write_text(json.dumps({
         "source": pdf_path.name,
         "source_sha256": source_hash,
@@ -1194,6 +1225,7 @@ def convert_one(pdf_path: Path, output_path: Path, args: argparse.Namespace, run
         "images": list(images),
         "chunk_count": len(chunks),
         "chunk_max_chars": args.chunk_max_chars,
+        "chunking": chunking_summary,
         "provider": args.provider,
         "warnings": warnings,
     }, ensure_ascii=False, indent=2), encoding="utf-8")
