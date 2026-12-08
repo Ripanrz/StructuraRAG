@@ -10,8 +10,8 @@ python Tools_Formatting\convert_pdf_batch.py --input ".\input\source.pdf" --outp
 
 The primary output is DOCX. A successful conversion also writes:
 - source.txt: DSL structure with page, heading, table, and image-anchor markers;
-- source.chunks.jsonl: deterministic heading-aware chunks for downstream RAG ingestion;
-- source.manifest.json: source hash, output names, page/image/chunk counts, provider, and warnings;
+- source.chunks.jsonl: structure-aware legal chunks v2 for downstream RAG ingestion;
+- source.manifest.json: source hash, output names, page/image/chunk counts, provider, warnings, and chunking audit statistics;
 - batch-report.jsonl: append-only execution report for the CLI run.
 
 Rule-Based runs without API keys or a local/hosted model.
@@ -24,7 +24,7 @@ Rule-Based runs without API keys or a local/hosted model.
 | --input-dir DIR | Convert PDFs directly inside a directory (not recursive). |
 | --output-dir DIR | Output location. |
 | --provider NAME | heuristic, local, openai, or codex. |
-| --chunk-max-chars N | Approximate chunk content budget in characters (default 3500, min 300). |
+| --chunk-max-chars N | Target character budget per structure-aware legal chunk (default 3500, min 300). Whole paragraphs/table rows may exceed it and are flagged; this is not a tokenizer token limit. |
 | --pages-per-call N | Extraction/AI batch size (default 2, min 1). |
 | --model MODEL | Direct OpenAI model or optional Codex CLI model. |
 | --base-url URL | Direct OpenAI Responses API base URL. |
@@ -54,20 +54,21 @@ AI output is validated for ordered page markers, image-anchor retention, balance
 
 These checks reduce common errors but do not establish semantic accuracy. Reading order for complex layouts, table boundaries, image placement, and legal details must be reviewed.
 
-## RAG chunk schema
+## RAG chunk schema v2
 
-JSONL chunks include chunk_id, document_id, content, and metadata:
-- source filename and page provenance;
-- heading hierarchy;
-- content block types;
-- image-anchor metadata;
-- sequence and exact content character count;
-- all contributing source pages, including cross-page tables;
-- table continuation part metadata and oversized-row diagnostics;
-- split-paragraph diagnostics and an explicit over-budget flag.
+Each JSONL line contains chunk_id, document_id, schema_version, chunking_strategy, content, and metadata.
 
-Chunk size is measured in characters, not tokenizer tokens. Paragraphs split at sentence/word boundaries; tables split only between complete rows and repeat their detected column header. An indivisible oversized row/token is preserved and flagged rather than truncated. No overlap, embeddings, vector database, retriever, or reranker is implemented. See the RAG chunk structure section in the root README.
+The v2 metadata retains:
+- source filename and every contributing PDF page;
+- observed heading hierarchy plus explicit Pasal/Ayat/numbered-item legal path;
+- stable paragraph IDs and paragraph continuation part numbers/reasons;
+- table IDs and continuation parts, with detected KOLOM header repeated when split;
+- image anchors as metadata, not fabricated descriptions;
+- actual character counts, target compliance, and oversized atomic-unit diagnostics.
 
+The chunker joins wrapped lines within each extracted PDF text block, respects blank paragraph boundaries, and groups by heading and legal path. Oversized prose is split at sentence boundaries and then word boundaries. Tables are split only between complete rows. A single indivisible legal paragraph/table row or token is kept intact and flagged rather than truncated.
+
+The 3500 default is a character target, not tokenizer tokens. The chunker does not yet use embeddings, semantic retrieval scoring, overlap, tokenizer-aware packing, vector storage, or a retriever. It also cannot repair incorrect reading order or table extraction made upstream; review the DSL and chunks against the source PDF before indexing.
 ## Optional AI Lokal
 
 ~~~powershell
