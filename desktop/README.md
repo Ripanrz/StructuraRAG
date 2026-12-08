@@ -17,9 +17,9 @@ The user's supplied **StructuraRAG.exe** was inspected as a PyInstaller one-file
 - DOCX, TXT, JSON, and project-bundle export;
 - project import and recovery.
 
-The original V1 executable exposes its own local server and accepts --port and --no-browser. When that executable is supplied to the desktop build, Tauri starts it on an ephemeral loopback port and opens a second **Document Formatter V1** window. This preserves the original V1 runtime and behavior instead of pretending compiled bytecode has been ported into StructuraRAG's Python source.
+The original formatter executable exposes its own local server and accepts --port and --no-browser. When that executable is supplied to the desktop build, Tauri starts it on an ephemeral loopback port and opens a second **StructuraRAG Formatter** window. This preserves the original V1 runtime and behavior instead of pretending compiled bytecode has been ported into StructuraRAG's Python source.
 
-**The V1 binary is optional at build time and is not stored in this Git repository.** The default GitHub Actions build contains the StructuraRAG window. To produce the combined two-window installer, provide the V1 executable to the local build script or place it at desktop/vendor/DocumentFormatterV1.exe and build with that path. Do not commit the 45 MB executable unless you intentionally choose a binary distribution mechanism.
+**The formatter binary is optional at build time and is not stored in this Git repository.** The default GitHub Actions build contains the StructuraRAG window. To produce the combined two-window installer, provide the V1 executable to the local build script or place it at desktop/vendor/StructuraRAG.exe and build with that path. Do not commit the 45 MB executable unless you intentionally choose a binary distribution mechanism.
 
 ## Build prerequisites (Windows)
 
@@ -56,12 +56,12 @@ The installer is the recommended artifact. Do not distribute only structurarag-d
 Pass the supplied V1 executable's full path:
 
 ~~~powershell
-.\desktop\build-windows.ps1 -LegacyFormatterExe "C:\Path\To\StructuraRAG.exe"
+.\desktop\build-windows.ps1 -StructuraRAGExe "C:\Path\To\StructuraRAG.exe"
 ~~~
 
-The script adds the V1 EXE to the Tauri bundle at legacy/DocumentFormatterV1.exe. When the app starts:
+The script adds the V1 EXE to the Tauri bundle at legacy/StructuraRAG.exe. When the app starts:
 - **StructuraRAG Desktop** opens in the main window.
-- **Document Formatter V1** opens in a second window, using the original V1 server and frontend.
+- **StructuraRAG Formatter** opens in a second window, using the original V1 server and frontend.
 
 The original EXE is not recompiled, decompiled, or modified. It remains a sidecar process and is terminated when the desktop app exits.
 
@@ -101,5 +101,5 @@ Download from:
 | MSVC linker missing | Add the Visual Studio C++ Build Tools workload “Desktop development with C++”. |
 | PyMuPDF import missing | Re-run the build script; it installs the desktop requirements and includes PyMuPDF in the sidecar. |
 | Backend never starts | Check Windows Defender/endpoint protection logs and the Tauri application logs; loopback binding must be available. |
-| V1 window absent | Build with -LegacyFormatterExe and verify the file is a working copy of App V1. |
+| Formatter window absent | Build with -StructuraRAGExe and verify that the renamed formatter executable supports --port and --no-browser. |
 | WebView2 missing | Run the installer with internet access or install the Microsoft Edge WebView2 Runtime. |
