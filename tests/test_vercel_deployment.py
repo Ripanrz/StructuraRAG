@@ -10,6 +10,8 @@ import zipfile
 from pathlib import Path
 from unittest.mock import patch
 
+from starlette.requests import Request
+
 app_module = importlib.import_module("webapp.app")
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -80,7 +82,17 @@ class VercelDeploymentContractTests(unittest.TestCase):
                 },
                 clear=False,
             ):
-                health = app_module.health()
+                request = Request({
+                    "type": "http",
+                    "method": "GET",
+                    "path": "/api/health",
+                    "headers": [(b"x-vercel-oidc-token", b"test-oidc-token")],
+                    "scheme": "https",
+                    "server": ("structurarag.vercel.app", 443),
+                    "client": ("127.0.0.1", 12345),
+                    "query_string": b"",
+                })
+                health = app_module.health(request)
         self.assertTrue(health["blob_upload_available"])
         self.assertEqual(health["max_upload_bytes"], 100 * 1024 * 1024)
 
