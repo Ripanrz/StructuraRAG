@@ -258,8 +258,8 @@
             }
 
             progress.textContent = 'Mengunggah PDF langsung ke private Vercel Blob…';
-            const uploaded = await window.StructuraRAGBlobUpload.uploadPdf(selectedFile, (loaded, total) => {
-              const percent = total > 0 ? Math.min(100, Math.round(loaded / total * 100)) : 0;
+            const uploaded = await window.StructuraRAGBlobUpload.uploadPdf(selectedFile, (loaded, total, percentage) => {
+              const percent = Number.isFinite(percentage) ? Math.round(percentage) : (total > 0 ? Math.round(loaded / total * 100) : 0);
               progress.textContent = `Upload private Blob: ${percent}% (${(loaded / 1048576).toFixed(1)} / ${(total / 1048576).toFixed(1)} MiB)`;
             });
 
