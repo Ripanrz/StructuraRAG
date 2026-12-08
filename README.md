@@ -162,9 +162,11 @@ Design notes:
 - chunk_id combines the document ID and a zero-padded sequence.
 - source_pages preserves page provenance.
 - heading_path repeats the active hierarchy so a chunk can be interpreted independently.
-- oversized detected tables are split by complete rows; a detected KOLOM: header is repeated in continuation chunks and table_parts records the continuation index;
-- image anchors are metadata only; image bytes, captions, OCR, and visual embeddings are not included in chunk content;
-- chunks are grouped by heading path and character budget; overlap is not added automatically.
+- oversized paragraphs are split at sentence/word boundaries without dropping words; tables are split only between complete rows, with KOLOM: headers repeated in continuation chunks;
+- source_pages retains all contributing pages, including tables that cross page boundaries; heading_path is repeated so chunks remain independently interpretable;
+- image anchors remain metadata rather than fabricated text; image bytes, captions, OCR, and visual embeddings are not included in chunk content;
+- content_chars, max_chars, and over_budget expose chunk-size diagnostics. A single indivisible table row, unbroken token, or unusually long heading path may exceed the target and is explicitly flagged;
+- chunks are grouped by heading path and block type; overlap is not added automatically.
 
 Use .chunks.jsonl as a text-and-metadata input for your own embedding and vector-index layer. Choose the embedding model and vector database separately.
 
@@ -236,7 +238,7 @@ python -m unittest discover -s tests -v
 
 GitHub Actions runs these tests on pushes and pull requests to main.
 
-The Agensi skill package also includes a standard-library-only verifier for DOCX, DSL, chunks, manifests, and batch reports. See agensi/SKILL.md.
+
 
 ## Web application and Vercel
 
@@ -275,27 +277,10 @@ StructuraRAG/
 │   ├── analyze_gold_standard.py
 │   ├── gold_standard_rules.md
 │   └── requirements.txt
-├── agensi/
-│   ├── SKILL.md
-│   ├── LICENSE
-│   ├── references/
-│   └── scripts/verify_outputs.py
 ├── docs/
 ├── tests/
 └── webapp/
 ~~~
-
-## Agensi.io AI Agent Skill
-
-An installable agent skill is maintained in the agensi/ directory. Its root SKILL.md documents the PDF → DOCX workflow, RAG JSONL sidecar, installation, CLI options, verification, troubleshooting, and known limitations.
-
-Build a clean ZIP (SKILL.md is placed at the archive root):
-
-~~~bash
-python tools/build_agensi_package.py --source agensi --output dist/structurarag-pdf-to-rag-1.0.0.zip
-~~~
-
-The builder checks frontmatter, required references/scripts, likely credential patterns, per-script size, file-count/archive-size limits, safe paths, and ZIP CRC. Generated dist/ files are git-ignored. The package does not embed the full converter or third-party dependencies; agents obtain the public repository and install the CLI requirements.
 
 ## Windows Desktop Application (Tauri + Rust)
 
@@ -310,7 +295,7 @@ Build on Windows:
 To include the supplied Document Formatter V1 application as a second desktop window, provide its original EXE:
 
 ~~~powershell
-.\desktop\build-windows.ps1 -LegacyFormatterExe "C:\Path\To\App V1 - Portable - Update 6.exe"
+.\desktop\build-windows.ps1 -LegacyFormatterExe "C:\Path\To\StructuraRAG.exe"
 ~~~
 
 The V1 executable is intentionally not committed to the repository. The default GitHub Actions workflow builds the StructuraRAG-only installer and uploads a downloadable NSIS EXE artifact. See [desktop build and integration notes](desktop/README.md).

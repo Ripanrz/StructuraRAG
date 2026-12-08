@@ -61,10 +61,12 @@ JSONL chunks include chunk_id, document_id, content, and metadata:
 - heading hierarchy;
 - content block types;
 - image-anchor metadata;
-- sequence;
-- table continuation part metadata when a table was split.
+- sequence and exact content character count;
+- all contributing source pages, including cross-page tables;
+- table continuation part metadata and oversized-row diagnostics;
+- split-paragraph diagnostics and an explicit over-budget flag.
 
-Chunk size is measured in characters, not tokenizer tokens. No overlap, embeddings, vector database, retriever, or reranker is implemented. See agensi/references/rag-chunk-schema.md.
+Chunk size is measured in characters, not tokenizer tokens. Paragraphs split at sentence/word boundaries; tables split only between complete rows and repeat their detected column header. An indivisible oversized row/token is preserved and flagged rather than truncated. No overlap, embeddings, vector database, retriever, or reranker is implemented. See the RAG chunk structure section in the root README.
 
 ## Optional AI Lokal
 

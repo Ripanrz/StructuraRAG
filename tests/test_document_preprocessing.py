@@ -132,6 +132,28 @@ class DocumentPreprocessingTests(unittest.TestCase):
         self.assertEqual(chunks[0]["metadata"]["image_anchors"][0]["filename"], "figure.png")
         self.assertEqual(chunks[1]["metadata"]["heading_path"][-1]["text"], "Chapter Two")
 
+    def test_chunk_budget_includes_heading_prefix_and_tracks_pages_inside_tables(self) -> None:
+        dsl = (
+            "@PAGE 1\n@h0 Main Document\n@h1 " + ("A long section title " * 5).strip()
+            + "\n@TABLE_START\nKOLOM: ID | Value\n1 | Alpha\n@PAGE 2\n2 | Beta\n@TABLE_END"
+        )
+        chunks = build_rag_chunks(dsl, "multi-page.pdf", max_chars=300, document_id="pages")
+        table_chunk = next(chunk for chunk in chunks if "table" in chunk["metadata"]["block_types"])
+        self.assertEqual(table_chunk["metadata"]["source_pages"], [1, 2])
+        self.assertIn("KOLOM: ID | Value", table_chunk["content"])
+        self.assertIn("heading_path", table_chunk["metadata"])
+        self.assertEqual(table_chunk["metadata"]["content_chars"], len(table_chunk["content"]))
+
+    def test_long_paragraph_splits_without_losing_words_and_marks_budget(self) -> None:
+        text = " ".join(f"term{i}" for i in range(160))
+        chunks = build_rag_chunks("@PAGE 1\n@h0 Document\n" + text, "long.pdf", max_chars=300, document_id="long")
+        reconstructed = " ".join(
+            part for chunk in chunks for part in chunk["content"].split("\n\n", 1)[-1].splitlines()
+        )
+        self.assertEqual(reconstructed.split(), text.split())
+        self.assertTrue(all(chunk["metadata"]["content_chars"] == len(chunk["content"]) for chunk in chunks))
+        self.assertTrue(all(chunk["metadata"]["max_chars"] == 300 for chunk in chunks))
+
     def test_oversized_table_chunks_repeat_column_header_and_record_parts(self) -> None:
         rows = "\n".join(f"{number} | Entry {number} with enough description" for number in range(1, 31))
         dsl = (
