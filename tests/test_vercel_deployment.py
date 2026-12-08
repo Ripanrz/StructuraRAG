@@ -63,7 +63,7 @@ class VercelDeploymentContractTests(unittest.TestCase):
             for line in active_lines
         }
         self.assertTrue(
-            {"fastapi", "python-multipart", "pymupdf", "python-docx", "vercel-blob"}.issubset(packages)
+            {"fastapi", "python-multipart", "pymupdf", "python-docx", "vercel"}.issubset(packages)
         )
 
     def test_vercel_blob_conversion_route_and_health_report_100_mib(self) -> None:
