@@ -59,9 +59,15 @@ IS_VERCEL = os.getenv("VERCEL") == "1"
 
 
 def _private_blob_configured() -> bool:
+    """Whether the Python Function can reach the connected Private Blob store."""
     has_token = bool(os.getenv("BLOB_READ_WRITE_TOKEN"))
     has_oidc = bool(os.getenv("BLOB_STORE_ID") and os.getenv("VERCEL_OIDC_TOKEN"))
     return has_token or has_oidc
+
+
+def _private_blob_client_upload_configured() -> bool:
+    """Client-token uploads require the static read-write token used by handleUpload."""
+    return bool(os.getenv("BLOB_READ_WRITE_TOKEN"))
 
 def _converter_failure_detail(
     *,
@@ -459,12 +465,12 @@ def health() -> dict[str, Any]:
         },
         "max_upload_bytes": (
             VERCEL_BLOB_MAX_UPLOAD_BYTES
-            if IS_VERCEL and _private_blob_configured() and os.getenv("STRUCTURARAG_ACCESS_PASSWORD")
+            if IS_VERCEL and _private_blob_client_upload_configured() and os.getenv("STRUCTURARAG_ACCESS_PASSWORD")
             else VERCEL_MAX_UPLOAD_BYTES if IS_VERCEL else MAX_UPLOAD_BYTES
         ),
         "blob_upload_available": bool(
             IS_VERCEL
-            and _private_blob_configured()
+            and _private_blob_client_upload_configured()
             and os.getenv("STRUCTURARAG_ACCESS_PASSWORD")
         ),
         "blob_max_upload_bytes": VERCEL_BLOB_MAX_UPLOAD_BYTES if IS_VERCEL else 0,
