@@ -140,7 +140,7 @@
           <div class="rule"><span class="rule-icon">01</span><span><b>Mulai dari satu PDF.</b> Tinjau hasil sebelum memproses dokumen lain.</span></div>
           <div class="rule"><span class="rule-icon">02</span><span><b>AI tetap opsional.</b> Pilih AI Lokal untuk interpretasi struktur yang ambigu.</span></div>
           <div class="rule"><span class="rule-icon">03</span><span><b>AI Lokal.</b> Siapkan Ollama dan model instruksi di komputer/server Anda.</span></div>
-          <div class="rule"><span class="rule-icon">04</span><span><b>Vercel.</b> Dengan Private Blob, PDF hingga 100 MiB diunggah langsung tanpa melewati batas body Function.</span></div>
+          <div class="rule"><span class="rule-icon">04</span><span><b>Vercel.</b> Upload kecil diproses sinkron; dokumen tidak disimpan di server.</span></div>
         </section>
       </aside>
     </div>
@@ -150,7 +150,6 @@
     </section>
     <div class="foot">StructuraRAG · Output otomatis tetap memerlukan review manusia.</div>
   </main>
-  <script src="/static/blob-upload-client.js"></script>
   <script>
     const input = document.querySelector('#pdf-file');
     const providerSelect = document.querySelector('#provider');
@@ -167,7 +166,6 @@
     let cloudOAuthAvailable = false;
     let runtimeMode = 'local';
     let runtimeReady = false;
-    let blobUploadAvailable = false;
     let maxUploadBytes = 50 * 1024 * 1024;
 
     function canSubmit() {
@@ -252,111 +250,38 @@
       form.append('provider', providerSelect.value);
       try {
         if (runtimeMode === 'vercel') {
-          if (blobUploadAvailable) {
-            if (typeof window.StructuraRAGBlobUpload?.uploadPdf !== 'function') {
-              throw new Error('Komponen upload private Blob belum termuat. Muat ulang halaman.');
-            }
-
-            progress.textContent = 'Mengunggah PDF langsung ke Private Vercel Blob…';
-            const uploaded = await window.StructuraRAGBlobUpload.uploadPdf(selectedFile, (loaded, total, percentage) => {
-              const percent = Number.isFinite(percentage)
-                ? Math.round(percentage)
-                : (total > 0 ? Math.round(loaded / total * 100) : 0);
-              progress.textContent = `Upload private Blob: ${percent}% (${(loaded / 1048576).toFixed(1)} / ${(total / 1048576).toFixed(1)} MiB)`;
-            });
-
-            progress.textContent = 'Upload selesai. Mengunduh PDF secara streaming dan menjalankan pipeline…';
-            const response = await fetch('/api/convert-blob', {
-              method: 'POST',
-              credentials: 'same-origin',
-              headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify({
-                pathname: uploaded.pathname,
-                source_name: selectedFile.name,
-                provider: providerSelect.value,
-                artifact: artifactSelect.value
-              })
-            });
+          form.append('artifact', artifactSelect.value);
+          const response = await fetch('/api/convert', { method:'POST', body:form });
+          if (!response.ok) {
             const responseText = await response.text();
-            let result = {};
-            try { result = responseText ? JSON.parse(responseText) : {}; } catch (_) {}
-            if (!response.ok) {
-              const requestId = response.headers.get('x-vercel-id');
-              const suffix = requestId ? ` · Vercel ID: ${requestId}` : '';
-              throw new Error(`HTTP ${response.status}: ${result.detail || responseText || response.statusText}${suffix}`);
+            let detail = responseText || response.statusText || 'Tidak ada detail dari server.';
+            try {
+              const payload = JSON.parse(responseText);
+              detail = payload.detail || payload.message || detail;
+            } catch (_) {
+              // Vercel platform/runtime errors can arrive as non-JSON text or HTML.
             }
-
-            progress.textContent = 'Konversi selesai. Membuat tautan unduhan private…';
-            const signedResponse = await fetch('/api/structurarag-blob-download', {
-              method: 'POST',
-              credentials: 'same-origin',
-              headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify({ pathname: result.output_pathname })
-            });
-            const signedText = await signedResponse.text();
-            let signed = {};
-            try { signed = signedText ? JSON.parse(signedText) : {}; } catch (_) {}
-            if (!signedResponse.ok || !signed.url) {
-              throw new Error(signed.detail || signedText || 'Gagal membuat tautan unduhan private.');
-            }
-
-            const link = document.createElement('a');
-            link.className = 'download';
-            link.href = signed.url;
-            link.target = '_blank';
-            link.rel = 'noopener noreferrer';
-            link.textContent = `Unduh ${result.output_name || 'hasil'} ↓ (tautan berlaku 5 menit)`;
-            const message = document.createElement('div');
-            message.className = 'message-title';
-            message.textContent = 'Konversi selesai.';
-            const detail = document.createElement('div');
-            detail.className = 'message-text';
-            const chunking = result.chunking || {};
-            detail.textContent = `PDF ${(result.source_size_bytes / 1048576).toFixed(2)} MiB · ${chunking.chunk_count ?? '—'} chunks · ${chunking.chunks_over_target ?? 0} chunks di atas target karakter`;
-            jobPanel.replaceChildren(message, detail, link);
-
-            if (result.warnings?.length) {
-              const list = document.createElement('ul');
-              list.className = 'warnings';
-              result.warnings.forEach(warning => {
-                const item = document.createElement('li');
-                item.textContent = warning;
-                list.append(item);
-              });
-              jobPanel.append(list);
-            }
+            const requestId = response.headers.get('x-vercel-id');
+            const suffix = requestId ? ` · Vercel ID: ${requestId}` : '';
+            throw new Error(`HTTP ${response.status}: ${detail}${suffix}`);
+          }
+          const blob = await response.blob();
+          const downloadUrl = URL.createObjectURL(blob);
+          const link = document.createElement('a');
+          link.className = 'download';
+          link.href = downloadUrl;
+          const isBundle = artifactSelect.value === 'rag_bundle';
+          link.download = selectedFile.name.replace(/\.pdf$/i, '') + (isBundle ? '.structurarag.zip' : '.docx');
+          link.textContent = isBundle ? 'Unduh RAG Bundle (ZIP) ↓' : 'Unduh hasil DOCX ↓';
+          const message = document.createElement('div');
+          message.className = 'message-title';
+          message.textContent = 'Konversi selesai.';
+          jobPanel.replaceChildren(message, link);
+          if (Number(response.headers.get('X-StructuraRAG-Warnings') || 0) > 0) {
             const note = document.createElement('div');
             note.className = 'message-text';
-            note.textContent = 'PDF sumber dihapus dari Blob setelah konversi berhasil. Hasil tetap privat; tautan unduhan berlaku lima menit.';
+            note.textContent = 'Konverter menghasilkan peringatan. Periksa dokumen sebelum digunakan sebagai sumber RAG.';
             jobPanel.append(note);
-          } else {
-            form.append('artifact', artifactSelect.value);
-            const response = await fetch('/api/convert', { method:'POST', body:form });
-            if (!response.ok) {
-              const responseText = await response.text();
-              let detail = responseText || response.statusText || 'Tidak ada detail dari server.';
-              try {
-                const payload = JSON.parse(responseText);
-                detail = payload.detail || payload.message || detail;
-              } catch (_) {
-                // Vercel platform/runtime errors can arrive as non-JSON text or HTML.
-              }
-              const requestId = response.headers.get('x-vercel-id');
-              const suffix = requestId ? ` · Vercel ID: ${requestId}` : '';
-              throw new Error(`HTTP ${response.status}: ${detail}${suffix}`);
-            }
-            const blob = await response.blob();
-            const downloadUrl = URL.createObjectURL(blob);
-            const link = document.createElement('a');
-            link.className = 'download';
-            link.href = downloadUrl;
-            const isBundle = artifactSelect.value === 'rag_bundle';
-            link.download = selectedFile.name.replace(/\.pdf$/i, '') + (isBundle ? '.structurarag.zip' : '.docx');
-            link.textContent = isBundle ? 'Unduh RAG Bundle (ZIP) ↓' : 'Unduh hasil DOCX ↓';
-            const message = document.createElement('div');
-            message.className = 'message-title';
-            message.textContent = 'Konversi selesai.';
-            jobPanel.replaceChildren(message, link);
           }
         } else {
           const response = await fetch('/api/jobs', { method:'POST', headers:{'X-KMS-Request':'1'}, body:form });
@@ -382,22 +307,14 @@
         const health = await response.json();
         runtimeMode = health.runtime || 'local';
         runtimeReady = true;
-        blobUploadAvailable = runtimeMode === 'vercel' && Boolean(health.blob_upload_available);
         maxUploadBytes = Number(health.max_upload_bytes) || maxUploadBytes;
-        document.querySelector('#upload-limit').textContent =
-          runtimeMode === 'vercel' && blobUploadAvailable
-            ? `PDF saja · maks. ${(maxUploadBytes / (1024 * 1024)).toFixed(0)} MiB · Private Blob`
-            : `PDF saja · maks. ${(maxUploadBytes / (1024 * 1024)).toFixed(0)} MiB · satu dokumen per proses`;
+        document.querySelector('#upload-limit').textContent = `PDF saja · maks. ${(maxUploadBytes / (1024 * 1024)).toFixed(0)} MB · satu dokumen per proses`;
         document.querySelector('#secure-note').textContent = runtimeMode === 'vercel'
-          ? (blobUploadAvailable
-            ? 'PDF diunggah langsung ke Private Blob; sumber dihapus setelah konversi dan hasil disimpan privat dengan tautan sementara.'
-            : 'Private Blob belum terhubung. Upload langsung dibatasi oleh batas request Vercel.')
+          ? 'PDF diproses sementara oleh Vercel Function. File tidak disimpan sebagai riwayat di server.'
           : 'PDF dan hasil konversi disimpan di penyimpanan lokal pada mesin yang menjalankan aplikasi.';
         artifactField.classList.toggle('hidden', runtimeMode !== 'vercel');
         document.querySelector('#format-note').textContent = runtimeMode === 'vercel'
-          ? (blobUploadAvailable
-            ? 'DOCX atau RAG Bundle disimpan privat dan diunduh lewat tautan bertanda tangan yang berlaku lima menit.'
-            : 'DOCX sebagai default, atau ZIP berisi DOCX + DSL + RAG chunks JSONL + manifest.')
+          ? 'DOCX sebagai default, atau ZIP berisi DOCX + DSL + RAG chunks JSONL + manifest.'
           : 'DOCX utama, DSL TXT, RAG chunks JSONL, dan manifest tersedia dalam penyimpanan job lokal.';
         document.querySelector('#history-subtitle').textContent = runtimeMode === 'vercel'
           ? 'Stateless · tanpa riwayat'
@@ -434,9 +351,7 @@
         panel.replaceChildren();
         const empty = document.createElement('div');
         empty.className = 'empty';
-        empty.textContent = blobUploadAvailable
-          ? 'Vercel Private Blob mode: file hasil disimpan privat tanpa riwayat job.'
-          : 'Vercel stateless mode: hasil dikirim langsung dan tidak disimpan sebagai riwayat.';
+        empty.textContent = 'Vercel stateless mode: hasil dikirim langsung ke browser dan tidak disimpan di server.';
         panel.append(empty);
         return;
       }
