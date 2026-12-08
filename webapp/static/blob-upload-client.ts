@@ -1,6 +1,6 @@
 import { upload } from "@vercel/blob/client";
 
-type ProgressCallback = (loadedBytes: number, totalBytes: number) => void;
+type ProgressCallback = (loaded: number, total: number, percentage: number) => void;
 
 declare global {
   interface Window {
@@ -21,7 +21,7 @@ async function uploadPdf(file: File, onProgress?: ProgressCallback) {
     access: "private",
     handleUploadUrl: "/api/structurarag-blob-upload",
     multipart: file.size >= 50 * 1024 * 1024,
-    onUploadProgress: (event) => onProgress?.(event.loadedBytes, event.totalBytes),
+    onUploadProgress: (event) => onProgress?.(event.loaded, event.total, event.percentage),
   });
   return {
     pathname: blob.pathname,
