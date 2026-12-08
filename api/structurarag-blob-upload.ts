@@ -42,7 +42,7 @@ export default async function handler(request: Request): Promise<Response> {
           throw new Error("Only PDF files under the StructuraRAG input prefix are allowed.");
         }
         return {
-          allowedContentTypes: ["application/pdf"],
+          allowedContentTypes: ["application/pdf", "application/octet-stream"],
           maximumSizeInBytes: MAX_PDF_BYTES,
           addRandomSuffix: true,
           validUntil: Date.now() + 30 * 60 * 1000,
