@@ -8,7 +8,7 @@ export default async function handler(request: Request): Promise<Response> {
   if (request.method !== "POST") {
     return Response.json({ detail: "Method not allowed." }, { status: 405 });
   }
-  if (!privateBlobConfigured()) {
+  if (!privateBlobConfigured(request)) {
     return Response.json({ detail: "Private Vercel Blob belum terhubung." }, { status: 503 });
   }
 
