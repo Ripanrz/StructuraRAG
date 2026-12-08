@@ -38,28 +38,32 @@ The project includes:
 
 Open **Vercel → Project → Settings → Environment Variables**.
 
-Before deploying, enable **Automatically expose System Environment Variables** in the project's environment-variable settings. The application relies on Vercel's `VERCEL=1` flag to activate its serverless routes and on the `VERCEL_URL` / `VERCEL_PROJECT_PRODUCTION_URL` values to validate the request host. If these system variables are not exposed, the app can incorrectly start in local-only mode and return 403/404 responses.
+Before deploying, enable **Automatically expose System Environment Variables** in the project's environment-variable settings. The application relies on Vercel's VERCEL=1 flag and VERCEL_URL / VERCEL_PROJECT_PRODUCTION_URL values for runtime and host validation.
 
-Recommended minimum:
+### Connect Private Vercel Blob
+
+1. Open **Vercel → Project → Storage → Create Storage → Blob**.
+2. Set the access level to **Private**.
+3. Connect the Blob store to the StructuraRAG project and the environments you use.
+4. Enable **Add a read-write token env var** for this connection. This creates BLOB_READ_WRITE_TOKEN, which the browser-upload token route needs.
+5. Vercel also supplies BLOB_STORE_ID and VERCEL_OIDC_TOKEN for server-side Python access when the project uses OIDC.
+
+Do not make the Blob store public. Do not put BLOB_READ_WRITE_TOKEN into frontend code, source control, or the .env.example file.
+
+Recommended environment variables:
 
 | Variable | Value | Required |
 |---|---|---|
-| STRUCTURARAG_ACCESS_PASSWORD | A long unique password | Strongly recommended before public use |
+| STRUCTURARAG_ACCESS_PASSWORD | A long unique password | Required for 100 MiB upload mode |
 | STRUCTURARAG_ACCESS_USERNAME | structurarag or your own username | Optional |
-| STRUCTURARAG_ALLOWED_HOSTS | Comma-separated additional domains, if any | Only for extra aliases not exposed by Vercel system variables |
+| STRUCTURARAG_ALLOWED_HOSTS | Comma-separated additional domains, if any | Only for custom aliases |
 | STRUCTURARAG_VERCEL_DIRECT_UPLOAD_BYTES | 4194304 | Direct Function fallback; hard-capped at 4 MiB |
-| STRUCTURARAG_VERCEL_BLOB_MAX_UPLOAD_BYTES | 104857600 | Private Blob application cap; hard-capped at 100 MiB |
-| STRUCTURARAG_VERCEL_CONVERT_TIMEOUT | 240 | Default is 240 seconds; Function code permits at most 270 seconds |
-| STRUCTURARAG_PAGES_PER_CALL | 1 | Default is 1 |
-| BLOB_STORE_ID | Added when a Blob store is connected | Required for Python Blob access through OIDC |
-| VERCEL_OIDC_TOKEN | Provided by Vercel | Required with BLOB_STORE_ID for Python Blob access |
-| BLOB_READ_WRITE_TOKEN | Enable “Add a read-write token env var” on the Private Blob store connection | Required for browser client-token generation |
-
-Small PDFs can use the synchronous Function request path (4 MiB fallback). When a Private Vercel Blob store is connected, Vercel OIDC is available to the Python Function, BLOB_READ_WRITE_TOKEN is enabled for client uploads, and STRUCTURARAG_ACCESS_PASSWORD is set, the UI activates a direct browser-to-Blob upload path capped at 100 MiB per PDF. The Function streams the private input Blob to temporary storage, converts it synchronously, writes the DOCX or RAG Bundle to a private output Blob, and returns a short-lived signed download URL. The source Blob is deleted after successful conversion; output Blobs remain in the store and should be removed when no longer needed.
-
-**Access control:** `STRUCTURARAG_ACCESS_PASSWORD` is optional. When it is set, the app enforces HTTP Basic Authentication on the page and API routes. When omitted, app-level Basic Authentication is disabled and the production URL is publicly reachable unless a separate Vercel access-control policy protects it. Anyone who can reach the endpoint may submit PDFs; avoid uploading confidential documents to an unprotected public deployment. Keep passwords in Vercel Environment Variables, never in source code.
-
-The host guard automatically permits Vercel's `VERCEL_URL`, `VERCEL_BRANCH_URL`, and `VERCEL_PROJECT_PRODUCTION_URL` system domains. Add only any additional custom alias to `STRUCTURARAG_ALLOWED_HOSTS`; these system variables are populated when **Automatically expose System Environment Variables** is enabled for the project.
+| STRUCTURARAG_VERCEL_BLOB_MAX_UPLOAD_BYTES | 104857600 | Private Blob cap; hard-capped at 100 MiB |
+| STRUCTURARAG_VERCEL_CONVERT_TIMEOUT | 240 | Default conversion timeout |
+| STRUCTURARAG_PAGES_PER_CALL | 1 | Default extraction batch size |
+| BLOB_STORE_ID | Automatically added by Vercel | Required for Python OIDC access |
+| VERCEL_OIDC_TOKEN | Automatically provided by Vercel | Required with BLOB_STORE_ID |
+| BLOB_READ_WRITE_TOKEN | Automatically added when read-write token is enabled | Required for browser client uploads |
 
 ## 3. Verify the deployment
 
