@@ -18,6 +18,7 @@
   },
   "include": [
     "api/**/*.ts",
+    "lib/**/*.ts",
     "webapp/static/blob-upload-client.ts"
   ]
 }
