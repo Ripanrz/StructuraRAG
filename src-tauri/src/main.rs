@@ -104,7 +104,23 @@ fn stop_processes(handle: &tauri::AppHandle) {
 
         if let Ok(mut child) = state.legacy_formatter.lock() {
             if let Some(mut process) = child.take() {
-                let _ = process.kill();
+                #[cfg(windows)]
+                {
+                    let pid = process.id().to_string();
+                    let mut taskkill = Command::new("taskkill");
+                    taskkill
+                        .args(["/PID", &pid, "/T", "/F"])
+                        .stdin(Stdio::null())
+                        .stdout(Stdio::null())
+                        .stderr(Stdio::null());
+                    use std::os::windows::process::CommandExt;
+                    taskkill.creation_flags(0x08000000);
+                    let _ = taskkill.status();
+                }
+                #[cfg(not(windows))]
+                {
+                    let _ = process.kill();
+                }
                 let _ = process.wait();
             }
         }
@@ -138,6 +154,7 @@ fn main() {
                 .args(args)
                 .env("STRUCTURARAG_DESKTOP_RUNTIME", "1")
                 .env("STRUCTURARAG_WEB_DATA_DIR", data_dir.to_string_lossy().into_owned())
+                .set_process_group(true)
                 .kill_on_drop(true)
                 .spawn()?;
 
