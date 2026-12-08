@@ -277,11 +277,6 @@ StructuraRAG/
 │   ├── analyze_gold_standard.py
 │   ├── gold_standard_rules.md
 │   └── requirements.txt
-├── agensi/
-│   ├── SKILL.md
-│   ├── LICENSE
-│   ├── references/
-│   └── scripts/verify_outputs.py
 ├── docs/
 ├── tests/
 └── webapp/
@@ -300,7 +295,7 @@ Build on Windows:
 To include the supplied Document Formatter V1 application as a second desktop window, provide its original EXE:
 
 ~~~powershell
-.\desktop\build-windows.ps1 -LegacyFormatterExe "C:\Path\To\App V1 - Portable - Update 6.exe"
+.\desktop\build-windows.ps1 -LegacyFormatterExe "C:\Path\To\StructuraRAG.exe"
 ~~~
 
 The V1 executable is intentionally not committed to the repository. The default GitHub Actions workflow builds the StructuraRAG-only installer and uploads a downloadable NSIS EXE artifact. See [desktop build and integration notes](desktop/README.md).
