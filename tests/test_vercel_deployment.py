@@ -202,6 +202,29 @@ class VercelDeploymentContractTests(unittest.TestCase):
                 )
                 self.assertIsNone(archive.testzip())
 
+    def test_rag_bundle_can_be_written_to_disk_for_blob_upload(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            output = Path(temporary) / "out"
+            output.mkdir()
+            (output / "example.docx").write_bytes(b"docx-bytes")
+            (output / "example.txt").write_text("@PAGE 1\n", encoding="utf-8")
+            (output / "example.chunks.jsonl").write_text('{"chunk_id":"x"}\n', encoding="utf-8")
+            (output / "example.manifest.json").write_text('{"pages":1}', encoding="utf-8")
+            destination = output / "example.structurarag.zip"
+            app_module._build_rag_artifact_bundle_file(output, "example.docx", destination)
+            self.assertTrue(destination.is_file())
+            with zipfile.ZipFile(destination) as archive:
+                self.assertEqual(
+                    set(archive.namelist()),
+                    {
+                        "example.docx",
+                        "example.txt",
+                        "example.chunks.jsonl",
+                        "example.manifest.json",
+                    },
+                )
+                self.assertIsNone(archive.testzip())
+
     def test_rag_artifact_bundle_rejects_path_traversal_and_missing_sidecars(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:
             output = Path(temporary)
