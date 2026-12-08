@@ -1,5 +1,5 @@
 import { handleUpload, type HandleUploadBody } from "@vercel/blob/client";
-import { privateBlobConfigured, requireBlobAccess } from "../lib/structurarag-blob-security";
+import { privateBlobClientUploadConfigured, requireBlobAccess } from "../lib/structurarag-blob-security";
 
 const MAX_PDF_BYTES = 100 * 1024 * 1024;
 const INPUT_PREFIX = "structurarag-input/";
@@ -8,8 +8,11 @@ export default async function handler(request: Request): Promise<Response> {
   if (request.method !== "POST") {
     return Response.json({ detail: "Method not allowed." }, { status: 405 });
   }
-  if (!privateBlobConfigured()) {
-    return Response.json({ detail: "Private Vercel Blob belum terhubung." }, { status: 503 });
+  if (!privateBlobClientUploadConfigured()) {
+    return Response.json(
+      { detail: "Hubungkan Private Vercel Blob dan aktifkan BLOB_READ_WRITE_TOKEN untuk client uploads." },
+      { status: 503 },
+    );
   }
 
   const initialAuthError = requireBlobAccess(request);
@@ -47,14 +50,6 @@ export default async function handler(request: Request): Promise<Response> {
           addRandomSuffix: true,
           validUntil: Date.now() + 30 * 60 * 1000,
         };
-      },
-      onUploadCompleted: async ({ blob }) => {
-        if (
-          !blob.pathname.startsWith(INPUT_PREFIX) ||
-          !blob.pathname.toLowerCase().endsWith(".pdf")
-        ) {
-          throw new Error("Unexpected Blob pathname after upload.");
-        }
       },
     });
     return Response.json(response);
