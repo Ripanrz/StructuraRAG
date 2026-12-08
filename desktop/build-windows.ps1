@@ -31,6 +31,9 @@ try {
     & python -m pip install -r desktop-requirements.txt
     if ($LASTEXITCODE -ne 0) { throw "Gagal memasang dependency desktop." }
 
+    & python tools/build_desktop_icon.py
+    if ($LASTEXITCODE -ne 0) { throw "Gagal membuat ikon aplikasi." }
+
     & python tools/build_desktop_sidecar.py
     if ($LASTEXITCODE -ne 0) { throw "Gagal membangun backend sidecar." }
 
