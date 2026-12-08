@@ -576,6 +576,16 @@ async def _download_private_blob(pathname: str, destination: Path) -> tuple[int,
     return total, digest.hexdigest()
 
 
+async def _delete_private_blob(pathname: str) -> None:
+    """Remove the uploaded source after a successful conversion; output is retained for download."""
+    try:
+        from vercel.blob import AsyncBlobClient
+        await AsyncBlobClient().delete(pathname)
+    except Exception:
+        # Retention cleanup is best-effort; never invalidate a successfully created result.
+        pass
+
+
 async def _upload_private_blob(path: Path, pathname: str, content_type: str) -> None:
     try:
         from vercel.blob import AsyncBlobClient
@@ -696,8 +706,10 @@ async def convert_private_blob(request: Request) -> JSONResponse:
             output_path = docx_path
             content_type = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
 
+        output_size_bytes = output_path.stat().st_size
         output_pathname = f"structurarag-output/{uuid.uuid4().hex}/{output_path.name}"
         await _upload_private_blob(output_path, output_pathname, content_type)
+        await _delete_private_blob(pathname)
         warnings = report.get("warnings", [])
         manifest_path = docx_path.with_suffix(".manifest.json")
         chunking_summary: dict[str, Any] = {}
@@ -713,7 +725,7 @@ async def convert_private_blob(request: Request) -> JSONResponse:
         "source_size_bytes": size_bytes,
         "source_sha256": source_hash,
         "output_name": output_path.name,
-        "output_size_bytes": output_path.stat().st_size if output_path.exists() else None,
+        "output_size_bytes": output_size_bytes,
         "output_pathname": output_pathname,
         "provider": provider,
         "warnings": warnings,
