@@ -288,7 +288,7 @@ class DocumentPreprocessingTests(unittest.TestCase):
                 self.assertNotIn("(2)", chunk["content"])
 
     def test_oversized_atomic_table_row_is_preserved_and_flagged(self) -> None:
-        row = "1 | " + ("uraian penting tidak boleh dipotong " * 20)
+        row = ("1 | " + ("uraian penting tidak boleh dipotong " * 20)).rstrip()
         dsl = (
             "@PAGE 1\n@h0 Peraturan\n@TABLE_START\n"
             "KOLOM: Nomor | Uraian\n" + row + "\n2 | Ringkas\n@TABLE_END"
