@@ -41,10 +41,31 @@ class DesktopPackagingTests(unittest.TestCase):
         self.assertIn("Tools_Formatting.convert_pdf_batch", spec)
         self.assertIn("name=\"structurarag-backend\"", spec)
 
+    def test_icon_builder_creates_valid_windows_ico_with_standard_library(self) -> None:
+        import struct
+        import tempfile
+        from tools.build_desktop_icon import build_icon
+
+        with tempfile.TemporaryDirectory() as temporary:
+            icon_path = Path(temporary) / "icon.ico"
+            payload = build_icon(icon_path)
+            self.assertTrue(icon_path.is_file())
+            self.assertEqual(payload[:6], struct.pack("<HHH", 0, 1, 1))
+            width, height, _colors, _reserved, planes, bpp, size, offset = struct.unpack(
+                "<BBBBHHII", payload[6:22]
+            )
+            self.assertEqual((width, height), (0, 0))
+            self.assertEqual((planes, bpp), (1, 32))
+            self.assertEqual(offset, 22)
+            self.assertEqual(size, len(payload) - offset)
+            dib_width, dib_height = struct.unpack("<ii", payload[22 + 4:22 + 12])
+            self.assertEqual((dib_width, dib_height), (256, 512))
+
     def test_tauri_config_declares_windows_installer_and_sidecar(self) -> None:
         config = json.loads((ROOT / "src-tauri" / "tauri.conf.json").read_text(encoding="utf-8"))
         self.assertEqual(config["bundle"]["targets"], ["nsis"])
         self.assertIn("binaries/structurarag-backend", config["bundle"]["externalBin"])
+        self.assertEqual(config["bundle"]["icon"], ["icons/icon.ico"])
         self.assertEqual(config["app"]["windows"], [])
         self.assertEqual(
             config["bundle"]["windows"]["webviewInstallMode"]["type"],
