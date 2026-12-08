@@ -118,6 +118,69 @@ class DocumentPreprocessingTests(unittest.TestCase):
         self.assertLess(labels.index("section-title"), labels.index("left-after"))
         self.assertLess(labels.index("left-after"), labels.index("right-after"))
 
+    def test_rule_based_dsl_rejoins_wrapped_lines_and_separates_source_blocks(self) -> None:
+        events = [
+            {"kind": "text", "text": "Kalimat pertama yang\nterpotong karena\nline wrap."},
+            {"kind": "text", "text": "Pasal 2\nKetentuan berikutnya berlaku."},
+        ]
+        dsl = fallback_page_dsl(1, events)
+        self.assertIn("Kalimat pertama yang terpotong karena line wrap.", dsl)
+        self.assertIn("\n\nPasal 2 Ketentuan berikutnya berlaku.", dsl)
+
+    def test_chunks_keep_pasals_and_ayat_as_distinct_legal_units(self) -> None:
+        dsl = (
+            "@PAGE 1\n@h0 Peraturan Contoh\n@h1 BAB I KETENTUAN UMUM\n"
+            "Pasal 1\nKetentuan mengenai ruang lingkup.\n\n"
+            "(1) Setiap orang wajib memenuhi ketentuan pertama.\n\n"
+            "(2) Setiap badan wajib memenuhi ketentuan kedua.\n\n"
+            "Pasal 2\nKetentuan mengenai pelaksanaan."
+        )
+        chunks = build_rag_chunks(dsl, "regulation.pdf", max_chars=350, document_id="legal")
+        self.assertGreaterEqual(len(chunks), 4)
+        paths = [chunk["metadata"]["legal_path"] for chunk in chunks]
+        ayat_labels = [
+            next((item["label"] for item in path if item["unit"] == "ayat"), None)
+            for path in paths
+        ]
+        self.assertIn("(1)", ayat_labels)
+        self.assertIn("(2)", ayat_labels)
+        for chunk in chunks:
+            content = chunk["content"]
+            if "(1)" in content:
+                self.assertNotIn("(2)", content)
+        self.assertTrue(all(chunk["chunking_strategy"] == "structure-aware-legal-v2" for chunk in chunks))
+
+    def test_oversized_paragraph_splits_at_sentence_boundaries_and_keeps_provenance(self) -> None:
+        first = "Ketentuan pertama mengatur kewajiban pihak yang bersangkutan secara rinci."
+        second = "Ketentuan kedua mengatur pengecualian dengan syarat yang harus dipenuhi."
+        third = "Ketentuan ketiga menjelaskan tata cara pelaksanaan dan pengawasan."
+        dsl = "@PAGE 1\n@h0 Dokumen\n@h1 BAB I\nPasal 7\n" + " ".join([first, second, third] * 5)
+        chunks = build_rag_chunks(dsl, "large-paragraph.pdf", max_chars=350, document_id="paragraph")
+        self.assertGreater(len(chunks), 1)
+        parts = [
+            part
+            for chunk in chunks
+            for part in chunk["metadata"]["paragraph_parts"]
+            if part["paragraph_id"].endswith("p000002")
+        ]
+        self.assertTrue(parts)
+        self.assertEqual([part["part"] for part in parts], list(range(1, len(parts) + 1)))
+        self.assertTrue(all(chunk["metadata"]["source_pages"] == [1] for chunk in chunks))
+
+    def test_oversized_atomic_table_row_is_not_broken(self) -> None:
+        oversized_row = "1 | " + ("keterangan substantif dan penting " * 20)
+        dsl = (
+            "@PAGE 1\n@h0 Dokumen\n@TABLE_START\n"
+            "KOLOM: Nomor | Keterangan\n" + oversized_row + "\n2 | Ringkas\n@TABLE_END"
+        )
+        chunks = build_rag_chunks(dsl, "large-row.pdf", max_chars=300, document_id="row")
+        table_chunks = [chunk for chunk in chunks if "table" in chunk["metadata"]["block_types"]]
+        self.assertTrue(any(oversized_row in chunk["content"] for chunk in table_chunks))
+        self.assertTrue(any(
+            any(unit["type"] == "table_row" for unit in chunk["metadata"]["oversized_atomic_units"])
+            for chunk in table_chunks
+        ))
+
     def test_rag_chunks_keep_heading_provenance_and_do_not_index_image_placeholder(self) -> None:
         dsl = (
             "@PAGE 1\n@h0 Document Title\n@h1 Chapter One\n"
@@ -206,6 +269,10 @@ class DocumentPreprocessingTests(unittest.TestCase):
             chunks = [json.loads(line) for line in chunks_path.read_text(encoding="utf-8").splitlines()]
             self.assertTrue(chunks)
             self.assertEqual(chunks[0]["metadata"]["source_file"], "sample.pdf")
+            manifest = json.loads(docx_path.with_suffix(".manifest.json").read_text(encoding="utf-8"))
+            self.assertEqual(manifest["chunking"]["strategy"], "structure-aware-legal-v2")
+            self.assertEqual(manifest["chunking"]["chunk_count"], len(chunks))
+            self.assertIn("max_chars_actual", manifest["chunking"])
             self.assertFalse((output_dir / ".work" / "sample_images").exists())
 
     def test_sha256_file_hashes_incrementally_and_is_stable(self) -> None:
