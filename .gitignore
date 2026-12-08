@@ -36,3 +36,5 @@ src-tauri/tauri.legacy.conf.json
 desktop/vendor/*.exe
 src-tauri/icons/icon.ico
 src-tauri/tauri.formatter.conf.json
+node_modules/
+webapp/static/blob-upload-client.js
