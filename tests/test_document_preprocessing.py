@@ -146,9 +146,9 @@ class DocumentPreprocessingTests(unittest.TestCase):
 
     def test_long_paragraph_splits_without_losing_words_and_marks_budget(self) -> None:
         text = " ".join(f"term{i}" for i in range(160))
-        chunks = build_rag_chunks("@PAGE 1\\n@h0 Document\\n" + text, "long.pdf", max_chars=300, document_id="long")
+        chunks = build_rag_chunks("@PAGE 1\n@h0 Document\n" + text, "long.pdf", max_chars=300, document_id="long")
         reconstructed = " ".join(
-            part for chunk in chunks for part in chunk["content"].split("\\n\\n")[-1].splitlines()
+            part for chunk in chunks for part in chunk["content"].split("\n\n", 1)[-1].splitlines()
         )
         self.assertEqual(reconstructed.split(), text.split())
         self.assertTrue(all(chunk["metadata"]["content_chars"] == len(chunk["content"]) for chunk in chunks))
