@@ -5,8 +5,10 @@ provider. The service binds to loopback and is not a multi-user deployment.
 """
 from __future__ import annotations
 
+import asyncio
 import base64
 import binascii
+import hashlib
 import io
 import json
 import os
@@ -26,7 +28,7 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import urlparse
 
-from fastapi import FastAPI, File, Form, HTTPException, UploadFile
+from fastapi import FastAPI, File, Form, HTTPException, Request, UploadFile
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 
@@ -42,12 +44,24 @@ MAX_UPLOAD_BYTES = int(os.getenv(
     "STRUCTURARAG_MAX_UPLOAD_BYTES",
     os.getenv("KMS_MAX_UPLOAD_BYTES", str(50 * 1024 * 1024)),
 ))
+# The standard Vercel Function request body remains capped at 4 MiB in this route.
+# Large PDFs use direct browser upload to a connected Private Vercel Blob store.
 VERCEL_MAX_UPLOAD_BYTES = min(
-    max(1024, int(os.getenv("STRUCTURARAG_VERCEL_MAX_UPLOAD_BYTES", str(4 * 1024 * 1024)))),
+    max(1024, int(os.getenv("STRUCTURARAG_VERCEL_DIRECT_UPLOAD_BYTES", str(4 * 1024 * 1024)))),
     4 * 1024 * 1024,
+)
+VERCEL_BLOB_MAX_UPLOAD_BYTES = min(
+    max(1024, int(os.getenv("STRUCTURARAG_VERCEL_BLOB_MAX_UPLOAD_BYTES", str(100 * 1024 * 1024)))),
+    100 * 1024 * 1024,
 )
 VERCEL_CONVERT_TIMEOUT = min(int(os.getenv("STRUCTURARAG_VERCEL_CONVERT_TIMEOUT", "240")), 270)
 IS_VERCEL = os.getenv("VERCEL") == "1"
+
+
+def _private_blob_configured() -> bool:
+    has_token = bool(os.getenv("BLOB_READ_WRITE_TOKEN"))
+    has_oidc = bool(os.getenv("BLOB_STORE_ID") and os.getenv("VERCEL_OIDC_TOKEN"))
+    return has_token or has_oidc
 
 def _converter_failure_detail(
     *,
@@ -262,6 +276,26 @@ def _converter_command_prefix() -> list[str]:
     return [sys.executable, str(CONVERTER)]
 
 
+def _build_rag_artifact_bundle_file(output_dir: Path, docx_name: str, destination: Path) -> None:
+    """Write a single-document RAG bundle to disk instead of buffering the ZIP in RAM."""
+    if Path(docx_name).name != docx_name or not docx_name.lower().endswith(".docx"):
+        raise ValueError("Nama output DOCX tidak valid.")
+    docx_path = output_dir / docx_name
+    files = [
+        docx_path,
+        docx_path.with_suffix(".txt"),
+        docx_path.with_suffix(".chunks.jsonl"),
+        docx_path.with_suffix(".manifest.json"),
+    ]
+    missing = [path.name for path in files if not path.is_file()]
+    if missing:
+        raise FileNotFoundError("Artefak konversi belum lengkap: " + ", ".join(missing))
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    with zipfile.ZipFile(destination, "w", compression=zipfile.ZIP_DEFLATED, compresslevel=6) as archive:
+        for path in files:
+            archive.write(path, arcname=path.name)
+
+
 def _build_rag_artifact_bundle(output_dir: Path, docx_name: str) -> bytes:
     """Bundle one conversion's DOCX and RAG sidecars without unrelated job files."""
     if Path(docx_name).name != docx_name or not docx_name.lower().endswith(".docx"):
@@ -423,7 +457,17 @@ def health() -> dict[str, Any]:
             "codex": _codex_status(),
             "openai": {"configured": bool(os.getenv("OPENAI_API_KEY") or os.getenv("OPENAI_BEARER_TOKEN"))},
         },
-        "max_upload_bytes": VERCEL_MAX_UPLOAD_BYTES if IS_VERCEL else MAX_UPLOAD_BYTES,
+        "max_upload_bytes": (
+            VERCEL_BLOB_MAX_UPLOAD_BYTES
+            if IS_VERCEL and _private_blob_configured() and os.getenv("STRUCTURARAG_ACCESS_PASSWORD")
+            else VERCEL_MAX_UPLOAD_BYTES if IS_VERCEL else MAX_UPLOAD_BYTES
+        ),
+        "blob_upload_available": bool(
+            IS_VERCEL
+            and _private_blob_configured()
+            and os.getenv("STRUCTURARAG_ACCESS_PASSWORD")
+        ),
+        "blob_max_upload_bytes": VERCEL_BLOB_MAX_UPLOAD_BYTES if IS_VERCEL else 0,
         "access_protected": bool(os.getenv("STRUCTURARAG_ACCESS_PASSWORD")) if IS_VERCEL else True,
     }
 
@@ -487,6 +531,227 @@ async def create_job(
     row = _fetch_job(job_id)
     assert row is not None
     return _job_dict(row)
+
+
+def _validate_private_input_path(pathname: Any) -> str:
+    if not isinstance(pathname, str) or not pathname.startswith("structurarag-input/"):
+        raise HTTPException(status_code=400, detail="Input Blob pathname tidak valid.")
+    if "\\" in pathname or "?" in pathname or "#" in pathname:
+        raise HTTPException(status_code=400, detail="Input Blob pathname tidak valid.")
+    parts = Path(pathname).parts
+    if any(part in {"", ".", ".."} for part in parts) or not pathname.lower().endswith(".pdf"):
+        raise HTTPException(status_code=400, detail="Input Blob harus berupa PDF pada prefix yang diizinkan.")
+    return pathname
+
+
+async def _download_private_blob(pathname: str, destination: Path) -> tuple[int, str]:
+    """Stream one private input Blob to disk, verifying its size and PDF signature."""
+    try:
+        from vercel import blob
+    except ImportError as exc:
+        raise HTTPException(status_code=503, detail="SDK Python vercel-blob belum terpasang.") from exc
+
+    total = 0
+    digest = hashlib.sha256()
+    header = bytearray()
+    try:
+        # stream_blob avoids buffering a 100 MiB source file in Python memory.
+        async with blob.stream_blob(pathname, access="private") as download:
+            expected_size = getattr(download.metadata, "size", None)
+            if expected_size is not None and expected_size > VERCEL_BLOB_MAX_UPLOAD_BYTES:
+                raise HTTPException(status_code=413, detail="PDF melewati batas private Blob 100 MiB.")
+
+            with destination.open("wb") as target:
+                async for chunk in download:
+                    if not isinstance(chunk, (bytes, bytearray)):
+                        raise HTTPException(status_code=502, detail="Stream private Blob tidak valid.")
+                    total += len(chunk)
+                    if total > VERCEL_BLOB_MAX_UPLOAD_BYTES:
+                        raise HTTPException(status_code=413, detail="PDF melewati batas private Blob 100 MiB.")
+                    if len(header) < 8:
+                        header.extend(chunk[: 8 - len(header)])
+                    digest.update(chunk)
+                    await asyncio.to_thread(target.write, chunk)
+    except HTTPException:
+        destination.unlink(missing_ok=True)
+        raise
+    except Exception as exc:
+        destination.unlink(missing_ok=True)
+        raise HTTPException(status_code=502, detail=f"Gagal mengunduh input private Blob: {exc}") from exc
+
+    if total == 0 or not bytes(header).startswith(b"%PDF-"):
+        destination.unlink(missing_ok=True)
+        raise HTTPException(status_code=415, detail="Isi private Blob bukan PDF yang valid.")
+    return total, digest.hexdigest()
+
+
+async def _upload_private_blob(path: Path, pathname: str, content_type: str) -> None:
+    try:
+        from vercel import blob
+    except ImportError as exc:
+        raise HTTPException(status_code=503, detail="SDK Python vercel-blob belum terpasang.") from exc
+
+    try:
+        payload = await asyncio.to_thread(path.read_bytes)
+        await blob.put_blob(
+            pathname,
+            payload,
+            access="private",
+            content_type=content_type,
+            add_random_suffix=False,
+            multipart=len(payload) > 100 * 1024 * 1024,
+        )
+        del payload
+    except Exception as exc:
+        raise HTTPException(status_code=502, detail=f"Gagal menyimpan artefak ke private Blob: {exc}") from exc
+
+
+async def _delete_private_blob(pathname: str) -> None:
+    """Best-effort source cleanup after a successful output upload."""
+    try:
+        from vercel import blob
+        await blob.delete_blob(pathname)
+    except Exception:
+        # A cleanup error must not invalidate an already-created output artifact.
+        pass
+
+
+@app.post("/api/convert-blob")
+async def convert_private_blob(request: Request) -> JSONResponse:
+    """Convert a PDF uploaded directly to Private Vercel Blob."""
+    if not IS_VERCEL:
+        raise HTTPException(status_code=404, detail="Endpoint ini hanya digunakan pada deployment Vercel.")
+    if not _private_blob_configured():
+        raise HTTPException(status_code=503, detail="Hubungkan Private Vercel Blob ke project terlebih dahulu.")
+    if not os.getenv("STRUCTURARAG_ACCESS_PASSWORD"):
+        raise HTTPException(status_code=503, detail="Atur STRUCTURARAG_ACCESS_PASSWORD sebelum memakai upload Blob.")
+
+    try:
+        body = await request.json()
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail="Request JSON tidak valid.") from exc
+
+    pathname = _validate_private_input_path(body.get("pathname"))
+    provider = body.get("provider", "heuristic")
+    artifact = body.get("artifact", "docx")
+    if artifact not in {"docx", "rag_bundle"}:
+        raise HTTPException(status_code=400, detail="Pilih DOCX atau RAG Bundle.")
+    if provider not in {"heuristic", "local"}:
+        raise HTTPException(status_code=400, detail="Pilih Rule-Based atau AI Lokal untuk deployment Vercel.")
+    if provider == "local" and not _local_ai_configured():
+        raise HTTPException(
+            status_code=503,
+            detail="AI Lokal belum siap. Atur STRUCTURARAG_LOCAL_AI_BASE_URL ke endpoint HTTPS yang dapat dijangkau Vercel.",
+        )
+
+    source_name = _safe_filename(str(body.get("source_name") or Path(pathname).name))
+    if not source_name.lower().endswith(".pdf"):
+        source_name += ".pdf"
+
+    output_size_bytes = 0
+    warnings: list[str] = []
+    chunking_summary: dict[str, Any] = {}
+    output_name = ""
+    output_pathname = ""
+    size_bytes = 0
+    source_hash = ""
+    with tempfile.TemporaryDirectory(prefix="structurarag-blob-") as temporary:
+        work_root = Path(temporary)
+        input_dir = work_root / "input"
+        output_dir = work_root / "output"
+        input_dir.mkdir()
+        output_dir.mkdir()
+        input_path = input_dir / source_name
+        size_bytes, source_hash = await _download_private_blob(pathname, input_path)
+
+        command = [
+            sys.executable, str(CONVERTER),
+            "--provider", provider,
+            "--input-dir", str(input_dir),
+            "--output-dir", str(output_dir),
+            "--limit", "1",
+            "--pages-per-call", os.getenv("STRUCTURARAG_PAGES_PER_CALL", "1"),
+        ]
+        if os.getenv("STRUCTURARAG_ENABLE_OCR", "0") == "1":
+            command.append("--ocr")
+        process_env = os.environ.copy()
+        if provider == "local":
+            process_env["STRUCTURARAG_LOCAL_AI_BASE_URL"] = _local_ai_base_url()
+
+        try:
+            result = subprocess.run(
+                command, cwd=ROOT, env=process_env, capture_output=True,
+                text=True, encoding="utf-8", errors="replace",
+                timeout=VERCEL_CONVERT_TIMEOUT, check=False,
+            )
+        except subprocess.TimeoutExpired as exc:
+            raise HTTPException(
+                status_code=504,
+                detail="Konversi melewati batas waktu Function. PDF besar, panjang, atau OCR-heavy memerlukan worker eksternal.",
+            ) from exc
+        except OSError as exc:
+            raise HTTPException(status_code=500, detail=f"Converter tidak dapat dijalankan: {exc}") from exc
+
+        report_path = output_dir / "batch-report.jsonl"
+        report: dict[str, Any] = {}
+        if report_path.is_file():
+            try:
+                entries = report_path.read_text(encoding="utf-8").splitlines()
+                if entries:
+                    report = json.loads(entries[-1])
+            except (OSError, json.JSONDecodeError):
+                report = {}
+
+        docx_path = output_dir / f"{Path(source_name).stem}.docx"
+        if result.returncode != 0 or not docx_path.is_file():
+            detail = _converter_failure_detail(
+                returncode=result.returncode,
+                report=report,
+                stderr=result.stderr or "",
+                stdout=result.stdout or "",
+                output_exists=docx_path.is_file(),
+            )
+            raise HTTPException(status_code=422, detail=detail)
+
+        if artifact == "rag_bundle":
+            output_path = output_dir / f"{docx_path.stem}.structurarag.zip"
+            try:
+                _build_rag_artifact_bundle_file(output_dir, docx_path.name, output_path)
+            except (OSError, ValueError) as exc:
+                raise HTTPException(status_code=500, detail=f"Gagal menyiapkan RAG Bundle: {exc}") from exc
+            content_type = "application/zip"
+        else:
+            output_path = docx_path
+            content_type = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+
+        output_name = output_path.name
+        output_size_bytes = output_path.stat().st_size
+        output_pathname = f"structurarag-output/{uuid.uuid4().hex}/{output_name}"
+        await _upload_private_blob(output_path, output_pathname, content_type)
+
+        warnings = [str(item)[:500] for item in report.get("warnings", [])]
+        manifest_path = docx_path.with_suffix(".manifest.json")
+        if manifest_path.is_file():
+            try:
+                chunking_summary = json.loads(manifest_path.read_text(encoding="utf-8")).get("chunking", {})
+            except (OSError, json.JSONDecodeError):
+                chunking_summary = {}
+
+        # Delete the source only after the output has been saved successfully.
+        await _delete_private_blob(pathname)
+
+    return JSONResponse({
+        "status": "completed",
+        "source_name": source_name,
+        "source_size_bytes": size_bytes,
+        "source_sha256": source_hash,
+        "output_name": output_name,
+        "output_size_bytes": output_size_bytes,
+        "output_pathname": output_pathname,
+        "provider": provider,
+        "warnings": warnings,
+        "chunking": chunking_summary,
+    })
 
 
 @app.post("/api/convert")
