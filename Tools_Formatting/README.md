@@ -64,7 +64,7 @@ JSONL chunks include chunk_id, document_id, content, and metadata:
 - sequence;
 - table continuation part metadata when a table was split.
 
-Chunk size is measured in characters, not tokenizer tokens. No overlap, embeddings, vector database, retriever, or reranker is implemented. See agensi/references/rag-chunk-schema.md.
+Chunk size is measured in characters, not tokenizer tokens. No overlap, embeddings, vector database, retriever, or reranker is implemented. See the RAG chunk structure section in the root README.
 
 ## Optional AI Lokal
 
