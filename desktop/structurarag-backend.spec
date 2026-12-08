@@ -2,7 +2,10 @@
 # Build on Windows x64 with tools/build_desktop_sidecar.py.
 from PyInstaller.utils.hooks import collect_all
 
-datas = [("webapp/static", "webapp/static")]
+datas = [
+    ("webapp/static", "webapp/static"),
+    ("Tools_Formatting/gold_standard_rules.md", "Tools_Formatting"),
+]
 binaries = []
 hiddenimports = [
     "Tools_Formatting.convert_pdf_batch",
