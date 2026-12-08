@@ -10,7 +10,7 @@ python Tools_Formatting\convert_pdf_batch.py --input ".\input\source.pdf" --outp
 
 The primary output is DOCX. A successful conversion also writes:
 - source.txt: DSL structure with page, heading, table, and image-anchor markers;
-- source.chunks.jsonl: deterministic heading-aware chunks for downstream RAG ingestion;
+- source.chunks.jsonl: versioned structure-aware legal chunks with Pasal/Ayat paths and provenance for downstream RAG ingestion;
 - source.manifest.json: source hash, output names, page/image/chunk counts, provider, and warnings;
 - batch-report.jsonl: append-only execution report for the CLI run.
 
@@ -56,17 +56,9 @@ These checks reduce common errors but do not establish semantic accuracy. Readin
 
 ## RAG chunk schema
 
-JSONL chunks include chunk_id, document_id, content, and metadata:
-- source filename and page provenance;
-- heading hierarchy;
-- content block types;
-- image-anchor metadata;
-- sequence and exact content character count;
-- all contributing source pages, including cross-page tables;
-- table continuation part metadata and oversized-row diagnostics;
-- split-paragraph diagnostics and an explicit over-budget flag.
+JSONL chunks use schema version 2.0 and include chunk_id, document_id, content, heading_path, legal_path, source_pages, paragraph_ids, paragraph continuation parts, table continuation parts, image anchors, and size diagnostics.
 
-Chunk size is measured in characters, not tokenizer tokens. Paragraphs split at sentence/word boundaries; tables split only between complete rows and repeat their detected column header. An indivisible oversized row/token is preserved and flagged rather than truncated. No overlap, embeddings, vector database, retriever, or reranker is implemented. See the RAG chunk structure section in the root README.
+Chunk size is a character target, not a tokenizer token limit. Oversized prose is split at sentence and then word boundaries; tables split only between complete rows and repeat their detected column header. Atomic oversized rows and unbreakable tokens are preserved and flagged instead of truncated. The chunker does not create embeddings, a vector database, a retriever, or a reranker. See the RAG chunk structure section in the root README.
 
 ## Optional AI Lokal
 
