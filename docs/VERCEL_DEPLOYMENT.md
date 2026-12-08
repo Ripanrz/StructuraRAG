@@ -124,7 +124,7 @@ Until these steps are completed, use Rule-Based or AI Lokal on Vercel. This is d
 
 The current hosted route is deliberately conservative:
 
-Deployment size is a separate platform limit, not the PDF upload limit or the function response limit. Vercel's account limits list a maximum source-file upload size of 100 MB on Hobby and 1 GB on Pro; this is enforced by Vercel and cannot be set as a custom 100 MB threshold in vercel.json. Function bundle limits are separate (Python functions have their own package-size ceiling), and includeFiles/excludeFiles only control which files enter the bundle—they do not define a custom size cap. The repository therefore does not add a fictional 100 MB deployment-size setting.
+Deployment size is a separate platform limit, not the PDF upload limit or the function response limit. Vercel's account limits list a maximum source-file upload size of 100 MB on Hobby and 1 GB on Pro for CLI deployments; this is enforced by Vercel and cannot be set as a custom threshold in vercel.json. Function bundle limits are separate: Python Functions have a 500 MB uncompressed standard ceiling, with up to 5 GB available through the Large Functions beta on eligible Fluid Compute projects. includeFiles/excludeFiles only control which files enter the function bundle—they do not define a custom size cap. The repository therefore does not add a fictional 100 MB deployment-size setting.
 
 - Default upload limit: 4 MiB, below the standard Vercel Function request-body limit.
 - Synchronous processing timeout: 240 seconds, with maxDuration configured to 300 seconds.
