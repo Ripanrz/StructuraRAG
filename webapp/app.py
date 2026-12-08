@@ -270,6 +270,25 @@ def _converter_command_prefix() -> list[str]:
     return [sys.executable, str(CONVERTER)]
 
 
+def _build_rag_artifact_bundle_file(output_dir: Path, docx_name: str, destination: Path) -> None:
+    """Create a RAG ZIP on disk, avoiding an extra full-bundle allocation in memory."""
+    if Path(docx_name).name != docx_name or not docx_name.lower().endswith(".docx"):
+        raise ValueError("Nama output DOCX tidak valid.")
+    files = [
+        output_dir / docx_name,
+        (output_dir / docx_name).with_suffix(".txt"),
+        (output_dir / docx_name).with_suffix(".chunks.jsonl"),
+        (output_dir / docx_name).with_suffix(".manifest.json"),
+    ]
+    missing = [path.name for path in files if not path.is_file()]
+    if missing:
+        raise FileNotFoundError("Artefak konversi belum lengkap: " + ", ".join(missing))
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    with zipfile.ZipFile(destination, "w", compression=zipfile.ZIP_DEFLATED, compresslevel=6) as archive:
+        for path in files:
+            archive.write(path, arcname=path.name)
+
+
 def _build_rag_artifact_bundle(output_dir: Path, docx_name: str) -> bytes:
     """Bundle one conversion's DOCX and RAG sidecars without unrelated job files."""
     if Path(docx_name).name != docx_name or not docx_name.lower().endswith(".docx"):
@@ -507,16 +526,6 @@ async def create_job(
     return _job_dict(row)
 
 
-async def _iter_file_chunks(path: Path, chunk_size: int = 1024 * 1024):
-    """Yield output bytes incrementally for the Vercel Blob Python SDK."""
-    with path.open("rb") as source:
-        while True:
-            chunk = await asyncio.to_thread(source.read, chunk_size)
-            if not chunk:
-                break
-            yield chunk
-
-
 def _validate_private_input_path(pathname: Any) -> str:
     if not isinstance(pathname, str) or not pathname.startswith("structurarag-input/"):
         raise HTTPException(status_code=400, detail="Input Blob pathname tidak valid.")
@@ -597,14 +606,18 @@ async def _upload_private_blob(path: Path, pathname: str, content_type: str) -> 
         raise HTTPException(status_code=503, detail="SDK Python Vercel Blob belum terpasang.") from exc
     client = AsyncBlobClient()
     try:
+        # The current Python SDK supports known-length payloads. Read the
+        # generated artifact once; source PDFs remain streamed from Blob to disk.
+        payload = await asyncio.to_thread(path.read_bytes)
         await client.put(
             pathname,
-            _iter_file_chunks(path),
+            payload,
             access="private",
             content_type=content_type,
             add_random_suffix=False,
-            multipart=path.stat().st_size >= 100 * 1024 * 1024,
+            multipart=len(payload) >= 100 * 1024 * 1024,
         )
+        del payload
     except Exception as exc:
         raise HTTPException(status_code=502, detail=f"Gagal menyimpan artefak ke private Blob: {exc}") from exc
 
@@ -702,7 +715,7 @@ async def convert_private_blob(request: Request) -> JSONResponse:
         if artifact == "rag_bundle":
             try:
                 output_path = output_dir / f"{docx_path.stem}.structurarag.zip"
-                output_path.write_bytes(_build_rag_artifact_bundle(output_dir, docx_path.name))
+                _build_rag_artifact_bundle_file(output_dir, docx_path.name, output_path)
                 content_type = "application/zip"
             except (OSError, ValueError) as exc:
                 raise HTTPException(status_code=500, detail=f"Gagal menyiapkan RAG Bundle: {exc}") from exc
