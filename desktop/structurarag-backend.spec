@@ -3,8 +3,8 @@
 from PyInstaller.utils.hooks import collect_all
 
 datas = [
-    ("webapp/static", "webapp/static"),
-    ("Tools_Formatting/gold_standard_rules.md", "Tools_Formatting"),
+    ("../webapp/static", "webapp/static"),
+    ("../Tools_Formatting/gold_standard_rules.md", "Tools_Formatting"),
 ]
 binaries = []
 hiddenimports = [
@@ -27,8 +27,8 @@ for package in ("fastapi", "starlette", "uvicorn", "pydantic", "multipart", "pym
     hiddenimports += package_hiddenimports
 
 a = Analysis(
-    ["desktop_entry.py"],
-    pathex=["."],
+    ["../desktop_entry.py"],
+    pathex=[".."],
     binaries=binaries,
     datas=datas,
     hiddenimports=hiddenimports,
