@@ -43,6 +43,7 @@ export default async function handler(request: Request): Promise<Response> {
     const { presignedUrl } = await presignUrl(token, {
       pathname,
       operation: "get",
+      access: "private",
       validUntil,
     });
     return Response.json({
