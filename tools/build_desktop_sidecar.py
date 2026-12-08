@@ -30,6 +30,8 @@ def main() -> int:
     command = [
         sys.executable, "-m", "PyInstaller",
         "--noconfirm", "--clean",
+        "--distpath", str(ROOT / "dist"),
+        "--workpath", str(ROOT / "build" / "pyinstaller"),
         str(ROOT / "desktop" / "structurarag-backend.spec"),
     ]
     result = subprocess.run(command, cwd=ROOT, check=False)
