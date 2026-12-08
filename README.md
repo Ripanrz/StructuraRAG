@@ -23,7 +23,7 @@ StructuraRAG preprocesses **PDF documents** into reviewable, structure-aware out
 
 The primary output is a **DOCX file**. For every successfully converted PDF, the CLI also writes:
 - a DSL text sidecar (.txt) with page, heading, table, and image-anchor markers;
-- deterministic heading-aware RAG chunks (.chunks.jsonl);
+- versioned structure-aware legal RAG chunks (.chunks.jsonl), with Pasal/Ayat paths, continuation IDs, table parts, and provenance;
 - a conversion manifest (.manifest.json) with source hash, counts, provider, and warnings;
 - an append-only batch-report.jsonl for the CLI run.
 
@@ -133,42 +133,47 @@ Exit codes:
 - 1: one or more selected PDFs failed.
 - 2: invalid arguments, missing input directory, or no PDFs selected.
 
-## RAG chunk structure
+## RAG chunk structure v2
 
-Each line in <source>.chunks.jsonl is an independent JSON object:
+Each line in the .chunks.jsonl file is an independent JSON object. The v2 chunker preserves the observed heading hierarchy and adds explicit legal-unit paths for Pasal, Ayat, and numbered or lettered items.
 
 ~~~json
 {
   "chunk_id": "a3e31d5c8b21-00001",
   "document_id": "a3e31d5c8b21",
-  "content": "Document title > Chapter one\n\nThe body text of this chunk...",
+  "schema_version": "2.0",
+  "chunking_strategy": "structure-aware-legal-v2",
+  "content": "Peraturan > BAB I > Pasal 1\\n\\nKetentuan ...",
   "metadata": {
     "source_file": "regulation.pdf",
     "source_pages": [1, 2],
-    "heading_path": [
-      {"level": 0, "text": "Document title"},
-      {"level": 1, "text": "Chapter one"}
-    ],
-    "block_types": ["paragraph", "table"],
+    "heading_path": [{"level": 0, "text": "Peraturan"}, {"level": 1, "text": "BAB I"}],
+    "legal_path": [{"unit": "pasal", "label": "Pasal 1"}, {"unit": "ayat", "label": "(1)"}],
+    "block_types": ["paragraph"],
+    "paragraph_ids": ["a3e31d5c8b21-p000001"],
+    "paragraph_parts": [],
     "image_anchors": [],
     "sequence": 1,
-    "table_parts": []
+    "table_parts": [],
+    "oversized_atomic_units": [],
+    "content_chars": 1234,
+    "max_chars": 3500,
+    "over_budget": false
   }
 }
 ~~~
 
-Design notes:
-- document_id is derived from the SHA-256 of the source PDF contents.
-- chunk_id combines the document ID and a zero-padded sequence.
-- source_pages preserves page provenance.
-- heading_path repeats the active hierarchy so a chunk can be interpreted independently.
-- oversized paragraphs are split at sentence/word boundaries without dropping words; tables are split only between complete rows, with KOLOM: headers repeated in continuation chunks;
-- source_pages retains all contributing pages, including tables that cross page boundaries; heading_path is repeated so chunks remain independently interpretable;
-- image anchors remain metadata rather than fabricated text; image bytes, captions, OCR, and visual embeddings are not included in chunk content;
-- content_chars, max_chars, and over_budget expose chunk-size diagnostics. A single indivisible table row, unbroken token, or unusually long heading path may exceed the target and is explicitly flagged;
-- chunks are grouped by heading path and block type; overlap is not added automatically.
+Chunking rules:
+- Join line-wrapped lines inside the same extracted PDF text block; preserve blank-separated paragraph boundaries.
+- Keep legal units (Pasal, Ayat, and numbered or lettered items) in separate paths so neighboring clauses are not silently combined.
+- Split oversized prose at sentence boundaries, then word boundaries, with paragraph continuation metadata.
+- Keep tables as separate retrieval units. Split oversized tables only between complete rows and repeat the detected KOLOM header.
+- Never cut an atomic table row or unbroken token only to meet the character target; flag any resulting overflow explicitly.
+- Preserve source pages, heading/legal paths, image anchors, paragraph IDs, and table-part references for traceability.
 
-Use .chunks.jsonl as a text-and-metadata input for your own embedding and vector-index layer. Choose the embedding model and vector database separately.
+The default 3500 is a character target, not a tokenizer token budget. Tokenizer-aware packing, semantic overlap, embeddings, and retrieval evaluation are not claimed. The chunker depends on upstream PDF reading order and table detection; review extracted output against the original source before indexing.
+
+Use the .chunks.jsonl file as structured input for your downstream embedding and vector-index layer. It is not itself an embedding or vector database.
 
 ## Processing modes
 
