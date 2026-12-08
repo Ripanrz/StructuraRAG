@@ -16,6 +16,7 @@ function Require-Command([string]$Name) {
 Require-Command "python"
 Require-Command "cargo"
 Require-Command "rustc"
+Require-Command "npm"
 
 $pythonVersion = & python -c "import sys; print(f'{sys.version_info.major}.{sys.version_info.minor}')"
 if ($pythonVersion -ne "3.12") {
@@ -58,18 +59,18 @@ try {
         Write-Host "Build StructuraRAG saja. Tambahkan -LegacyFormatterExe untuk menggabungkan Document Formatter V1."
     }
 
-    if (-not (Get-Command "cargo-tauri" -ErrorAction SilentlyContinue)) {
-        & cargo install tauri-cli --locked
+    if (-not (Get-Command "tauri" -ErrorAction SilentlyContinue)) {
+        & npm install --global @tauri-apps/cli@2
         if ($LASTEXITCODE -ne 0) { throw "Gagal memasang Tauri CLI." }
     }
 
     Push-Location $tauriRoot
     try {
         if ($LegacyFormatterExe) {
-            & cargo tauri build --config tauri.legacy.conf.json
+            & tauri build --config tauri.legacy.conf.json
         }
         else {
-            & cargo tauri build
+            & tauri build
         }
         if ($LASTEXITCODE -ne 0) { throw "Tauri build gagal." }
     }
