@@ -1,5 +1,5 @@
 import { issueSignedToken, presignUrl } from "@vercel/blob";
-import { requireBlobAccess } from "./_shared/security";
+import { requireBlobAccess } from "../lib/structurarag-blob-security";
 
 const OUTPUT_PREFIX = "structurarag-output/";
 const SIGNED_URL_TTL_MS = 5 * 60 * 1000;
