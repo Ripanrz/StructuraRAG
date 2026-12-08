@@ -58,10 +58,17 @@ VERCEL_CONVERT_TIMEOUT = min(int(os.getenv("STRUCTURARAG_VERCEL_CONVERT_TIMEOUT"
 IS_VERCEL = os.getenv("VERCEL") == "1"
 
 
-def _private_blob_configured() -> bool:
-    has_token = bool(os.getenv("BLOB_READ_WRITE_TOKEN"))
-    has_oidc = bool(os.getenv("BLOB_STORE_ID") and os.getenv("VERCEL_OIDC_TOKEN"))
-    return has_token or has_oidc
+def _private_blob_token(request: Request | None = None) -> str:
+    """Resolve a Blob token from a static store token or Vercel runtime OIDC header."""
+    return (
+        os.getenv("BLOB_READ_WRITE_TOKEN", "").strip()
+        or (request.headers.get("x-vercel-oidc-token", "").strip() if request else "")
+        or os.getenv("VERCEL_OIDC_TOKEN", "").strip()
+    )
+
+
+def _private_blob_configured(request: Request | None = None) -> bool:
+    return bool(_private_blob_token(request))
 
 def _converter_failure_detail(
     *,
@@ -435,7 +442,7 @@ def home() -> FileResponse:
 
 
 @app.get("/api/health")
-def health() -> dict[str, Any]:
+def health(request: Request) -> dict[str, Any]:
     if not IS_VERCEL:
         _ensure_worker()
     return {
@@ -459,12 +466,12 @@ def health() -> dict[str, Any]:
         },
         "max_upload_bytes": (
             VERCEL_BLOB_MAX_UPLOAD_BYTES
-            if IS_VERCEL and _private_blob_configured() and os.getenv("STRUCTURARAG_ACCESS_PASSWORD")
+            if IS_VERCEL and _private_blob_configured(request) and os.getenv("STRUCTURARAG_ACCESS_PASSWORD")
             else VERCEL_MAX_UPLOAD_BYTES if IS_VERCEL else MAX_UPLOAD_BYTES
         ),
         "blob_upload_available": bool(
             IS_VERCEL
-            and _private_blob_configured()
+            and _private_blob_configured(request)
             and os.getenv("STRUCTURARAG_ACCESS_PASSWORD")
         ),
         "blob_max_upload_bytes": VERCEL_BLOB_MAX_UPLOAD_BYTES if IS_VERCEL else 0,
@@ -544,44 +551,48 @@ def _validate_private_input_path(pathname: Any) -> str:
     return pathname
 
 
-async def _download_private_blob(pathname: str, destination: Path) -> tuple[int, str]:
+async def _download_private_blob(
+    pathname: str, destination: Path, token: str
+) -> tuple[int, str]:
     """Stream one private input Blob to disk, verifying its size and PDF signature."""
     try:
-        from vercel import blob
+        from vercel.blob import AsyncBlobClient
     except ImportError as exc:
-        raise HTTPException(status_code=503, detail="SDK Python vercel-blob belum terpasang.") from exc
+        raise HTTPException(status_code=503, detail="Python SDK 'vercel' belum terpasang.") from exc
 
     total = 0
     digest = hashlib.sha256()
     header = bytearray()
     try:
-        # stream_blob avoids buffering a 100 MiB source file in Python memory.
-        async with blob.stream_blob(pathname, access="private") as download:
-            expected_size = getattr(download.metadata, "size", None)
-            if expected_size is not None and expected_size > VERCEL_BLOB_MAX_UPLOAD_BYTES:
-                raise HTTPException(status_code=413, detail="PDF melewati batas private Blob 100 MiB.")
+        client = AsyncBlobClient()
+        result = await client.get(pathname, access="private", token=token)
+        if result is None or result.status_code != 200 or result.stream is None:
+            raise HTTPException(status_code=404, detail="PDF tidak ditemukan di Private Vercel Blob.")
+        expected_size = result.blob.size
+        if expected_size is not None and expected_size > VERCEL_BLOB_MAX_UPLOAD_BYTES:
+            raise HTTPException(status_code=413, detail="PDF melewati batas Private Blob 100 MiB.")
 
-            with destination.open("wb") as target:
-                async for chunk in download:
-                    if not isinstance(chunk, (bytes, bytearray)):
-                        raise HTTPException(status_code=502, detail="Stream private Blob tidak valid.")
-                    total += len(chunk)
-                    if total > VERCEL_BLOB_MAX_UPLOAD_BYTES:
-                        raise HTTPException(status_code=413, detail="PDF melewati batas private Blob 100 MiB.")
-                    if len(header) < 8:
-                        header.extend(chunk[: 8 - len(header)])
-                    digest.update(chunk)
-                    await asyncio.to_thread(target.write, chunk)
+        with destination.open("wb") as target:
+            async for chunk in result.stream:
+                if not isinstance(chunk, (bytes, bytearray)):
+                    raise HTTPException(status_code=502, detail="Stream private Blob tidak valid.")
+                total += len(chunk)
+                if total > VERCEL_BLOB_MAX_UPLOAD_BYTES:
+                    raise HTTPException(status_code=413, detail="PDF melewati batas Private Blob 100 MiB.")
+                if len(header) < 8:
+                    header.extend(chunk[: 8 - len(header)])
+                digest.update(chunk)
+                await asyncio.to_thread(target.write, chunk)
     except HTTPException:
         destination.unlink(missing_ok=True)
         raise
     except Exception as exc:
         destination.unlink(missing_ok=True)
-        raise HTTPException(status_code=502, detail=f"Gagal mengunduh input private Blob: {exc}") from exc
+        raise HTTPException(status_code=502, detail=f"Gagal mengunduh input Private Blob: {exc}") from exc
 
     if total == 0 or not bytes(header).startswith(b"%PDF-"):
         destination.unlink(missing_ok=True)
-        raise HTTPException(status_code=415, detail="Isi private Blob bukan PDF yang valid.")
+        raise HTTPException(status_code=415, detail="Isi Private Blob bukan PDF yang valid.")
     return total, digest.hexdigest()
 
 
@@ -595,31 +606,34 @@ async def _iter_file_chunks(path: Path, chunk_size: int = 1024 * 1024):
             yield chunk
 
 
-async def _upload_private_blob(path: Path, pathname: str, content_type: str) -> None:
+async def _upload_private_blob(
+    path: Path, pathname: str, content_type: str, token: str
+) -> None:
     try:
-        from vercel import blob
+        from vercel.blob import AsyncBlobClient
     except ImportError as exc:
-        raise HTTPException(status_code=503, detail="SDK Python vercel-blob belum terpasang.") from exc
+        raise HTTPException(status_code=503, detail="Python SDK 'vercel' belum terpasang.") from exc
 
     try:
         size_bytes = path.stat().st_size
-        await blob.put_blob(
+        await AsyncBlobClient().put(
             pathname,
             _iter_file_chunks(path),
             access="private",
             content_type=content_type,
             add_random_suffix=False,
+            token=token,
             multipart=size_bytes > 100 * 1024 * 1024,
         )
     except Exception as exc:
         raise HTTPException(status_code=502, detail=f"Gagal menyimpan artefak ke private Blob: {exc}") from exc
 
 
-async def _delete_private_blob(pathname: str) -> None:
+async def _delete_private_blob(pathname: str, token: str) -> None:
     """Best-effort source cleanup after a successful output upload."""
     try:
-        from vercel import blob
-        await blob.delete_blob(pathname)
+        from vercel.blob import AsyncBlobClient
+        await AsyncBlobClient().delete(pathname, token=token)
     except Exception:
         # A cleanup error must not invalidate an already-created output artifact.
         pass
@@ -630,7 +644,8 @@ async def convert_private_blob(request: Request) -> JSONResponse:
     """Convert a PDF uploaded directly to Private Vercel Blob."""
     if not IS_VERCEL:
         raise HTTPException(status_code=404, detail="Endpoint ini hanya digunakan pada deployment Vercel.")
-    if not _private_blob_configured():
+    blob_token = _private_blob_token(request)
+    if not blob_token:
         raise HTTPException(status_code=503, detail="Hubungkan Private Vercel Blob ke project terlebih dahulu.")
     if not os.getenv("STRUCTURARAG_ACCESS_PASSWORD"):
         raise HTTPException(status_code=503, detail="Atur STRUCTURARAG_ACCESS_PASSWORD sebelum memakai upload Blob.")
@@ -671,7 +686,7 @@ async def convert_private_blob(request: Request) -> JSONResponse:
         input_dir.mkdir()
         output_dir.mkdir()
         input_path = input_dir / source_name
-        size_bytes, source_hash = await _download_private_blob(pathname, input_path)
+        size_bytes, source_hash = await _download_private_blob(pathname, input_path, blob_token)
 
         command = [
             sys.executable, str(CONVERTER),
@@ -736,7 +751,7 @@ async def convert_private_blob(request: Request) -> JSONResponse:
         output_name = output_path.name
         output_size_bytes = output_path.stat().st_size
         output_pathname = f"structurarag-output/{uuid.uuid4().hex}/{output_name}"
-        await _upload_private_blob(output_path, output_pathname, content_type)
+        await _upload_private_blob(output_path, output_pathname, content_type, blob_token)
 
         warnings = [str(item)[:500] for item in report.get("warnings", [])]
         manifest_path = docx_path.with_suffix(".manifest.json")
@@ -747,7 +762,7 @@ async def convert_private_blob(request: Request) -> JSONResponse:
                 chunking_summary = {}
 
         # Delete the source only after the output has been saved successfully.
-        await _delete_private_blob(pathname)
+        await _delete_private_blob(pathname, blob_token)
 
     return JSONResponse({
         "status": "completed",
