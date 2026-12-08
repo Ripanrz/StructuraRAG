@@ -395,9 +395,26 @@ def build_rag_chunks(
         current_path = None
         current_kind = None
 
+    pending_images: list[dict[str, Any]] = []
     for block in blocks:
         path = block["heading_path"]
         kind = block["type"]
+        if kind == "image":
+            if current and path == current_path:
+                current.append(block)
+            else:
+                pending_images.append(block)
+            continue
+
+        if current and path != current_path:
+            emit()
+        if pending_images:
+            if not current:
+                current_path = path
+                current_kind = kind
+            current.extend(pending_images)
+            pending_images = []
+
         # Tables are isolated from prose; paragraph chunks never merge across
         # heading changes or across a table boundary.
         if current and (path != current_path or kind != current_kind or kind == "table"):
@@ -409,7 +426,7 @@ def build_rag_chunks(
             emit()
             continue
 
-        if current and kind != "image":
+        if current:
             projected = (
                 len(heading_prefix(path)) + (2 if path else 0)
                 + sum(len(item["content"]) for item in current if item["content"])
