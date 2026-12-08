@@ -25,6 +25,7 @@ class VercelDeploymentContractTests(unittest.TestCase):
         self.assertIn("/", routes)
         self.assertIn("/api/health", routes)
         self.assertIn("/api/convert", routes)
+        self.assertIn("/api/convert-blob", routes)
         self.assertIn("/api/jobs/{job_id}/download-bundle", routes)
         self.assertTrue((ROOT / "Tools_Formatting" / "convert_pdf_batch.py").is_file())
         self.assertTrue((ROOT / "webapp" / "static" / "index.html").is_file())
