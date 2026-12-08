@@ -126,9 +126,9 @@ Keep raw extraction separate from normalized text and inferred labels. Never dis
 
 ## Structure-aware chunking
 
-The current CLI includes a deterministic heading-aware chunker after DSL reconstruction. It groups adjacent blocks by active heading path and a configurable character budget; records source filename, page provenance, heading path, block types, and image-anchor metadata; and splits oversized detected tables by complete rows while repeating the detected column header. Each chunk is emitted as one JSON object in a JSONL sidecar.
+The current CLI uses structure-aware legal chunking v2 after DSL reconstruction. It preserves blank-line paragraph boundaries, groups by observed heading path and explicit legal path (Pasal, Ayat, numbered/lettered item), and records source pages and stable paragraph/table IDs. Oversized prose is split at sentence boundaries then word boundaries; tables are split only between complete rows and repeat the header. A single legal paragraph or table row may exceed the target and is explicitly recorded as an oversized atomic unit rather than split destructively.
 
-The current chunker does not use a model tokenizer, add overlap, resolve semantic boundaries, or estimate retrieval quality. It is not yet backed by a typed Canonical Document Representation (CDR). For legal documents, prefer natural units (document → BAB → Pasal → ayat → item) and review every split against the source. Do not treat character count as a token budget.
+The JSONL schema is versioned and includes heading/legal paths, paragraph continuation metadata, table continuation metadata, image anchors, actual character counts, target compliance, and source page provenance. The document manifest includes aggregate chunking quality signals. Chunk size remains character-based, not tokenizer-based; overlap, semantic chunk scoring, token-aware packing, embeddings, and retrieval are not implemented. The chunker can preserve the structure it observes, but it cannot correct a reading-order error made upstream. Human review and corpus-based evaluation remain necessary.
 
 ## Quality gates
 
