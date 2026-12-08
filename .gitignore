@@ -34,3 +34,4 @@ src-tauri/binaries/*.exe
 src-tauri/resources/*.exe
 src-tauri/tauri.legacy.conf.json
 desktop/vendor/*.exe
+src-tauri/icons/icon.ico
