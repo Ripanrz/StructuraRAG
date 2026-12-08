@@ -76,13 +76,13 @@ class DesktopPackagingTests(unittest.TestCase):
         rust = (ROOT / "src-tauri" / "src" / "main.rs").read_text(encoding="utf-8")
         self.assertIn('"127.0.0.1"', rust)
         self.assertIn("structurarag-backend", rust)
-        self.assertIn("DocumentFormatterV1.exe", rust)
+        self.assertIn("StructuraRAG.exe", rust)
         self.assertIn('"--no-browser"', rust)
         self.assertIn("RunEvent::Exit", rust)
 
     def test_windows_build_script_accepts_optional_v1_binary(self) -> None:
         script = (ROOT / "desktop" / "build-windows.ps1").read_text(encoding="utf-8")
-        self.assertIn("[string]$LegacyFormatterExe", script)
+        self.assertIn("[string]$StructuraRAGExe", script)
         self.assertIn("tauri.legacy.conf.json", script)
         self.assertIn("tauri build", script)
         self.assertIn("npm install --global @tauri-apps/cli@2", script)
