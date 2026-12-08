@@ -63,9 +63,12 @@ class DesktopPackagingTests(unittest.TestCase):
         script = (ROOT / "desktop" / "build-windows.ps1").read_text(encoding="utf-8")
         self.assertIn("[string]$LegacyFormatterExe", script)
         self.assertIn("tauri.legacy.conf.json", script)
-        self.assertIn("cargo tauri build", script)
+        self.assertIn("tauri build", script)
+        self.assertIn("npm install --global @tauri-apps/cli@2", script)
         workflow = (ROOT / ".github" / "workflows" / "windows-desktop.yml").read_text(encoding="utf-8")
         self.assertIn("runs-on: windows-latest", workflow)
+        self.assertIn("actions/setup-node@v4", workflow)
+        self.assertIn("npm install --global @tauri-apps/cli@2", workflow)
         self.assertIn("actions/upload-artifact@v4", workflow)
         self.assertIn("bundle/nsis/*.exe", workflow)
 
