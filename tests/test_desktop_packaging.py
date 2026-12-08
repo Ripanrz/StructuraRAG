@@ -72,18 +72,19 @@ class DesktopPackagingTests(unittest.TestCase):
             "downloadBootstrapper",
         )
 
-    def test_rust_shell_keeps_both_services_loopback_only_and_legacy_is_optional(self) -> None:
+    def test_rust_shell_keeps_both_services_loopback_only_and_formatter_is_optional(self) -> None:
         rust = (ROOT / "src-tauri" / "src" / "main.rs").read_text(encoding="utf-8")
         self.assertIn('"127.0.0.1"', rust)
         self.assertIn("structurarag-backend", rust)
-        self.assertIn("DocumentFormatterV1.exe", rust)
+        self.assertIn("StructuraRAG.exe", rust)
         self.assertIn('"--no-browser"', rust)
+        self.assertIn("StructuraRAG Formatter", rust)
         self.assertIn("RunEvent::Exit", rust)
 
-    def test_windows_build_script_accepts_optional_v1_binary(self) -> None:
+    def test_windows_build_script_accepts_optional_structurarag_formatter_binary(self) -> None:
         script = (ROOT / "desktop" / "build-windows.ps1").read_text(encoding="utf-8")
-        self.assertIn("[string]$LegacyFormatterExe", script)
-        self.assertIn("tauri.legacy.conf.json", script)
+        self.assertIn("[string]$StructuraRAGExe", script)
+        self.assertIn("tauri.formatter.conf.json", script)
         self.assertIn("tauri build", script)
         self.assertIn("npm install --global @tauri-apps/cli@2", script)
         workflow = (ROOT / ".github" / "workflows" / "windows-desktop.yml").read_text(encoding="utf-8")
@@ -93,7 +94,7 @@ class DesktopPackagingTests(unittest.TestCase):
         self.assertIn("actions/upload-artifact@v4", workflow)
         self.assertIn("bundle/nsis/*.exe", workflow)
 
-    def test_private_v1_executable_is_not_committed_by_default(self) -> None:
+    def test_private_formatter_executable_is_not_committed_by_default(self) -> None:
         ignore = (ROOT / ".gitignore").read_text(encoding="utf-8")
         self.assertIn("desktop/vendor/*.exe", ignore)
         self.assertIn("src-tauri/resources/*.exe", ignore)
