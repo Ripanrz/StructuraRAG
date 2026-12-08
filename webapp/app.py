@@ -585,6 +585,16 @@ async def _download_private_blob(pathname: str, destination: Path) -> tuple[int,
     return total, digest.hexdigest()
 
 
+async def _iter_file_chunks(path: Path, chunk_size: int = 1024 * 1024):
+    """Yield local output bytes incrementally to the Vercel Blob SDK."""
+    with path.open("rb") as source:
+        while True:
+            chunk = await asyncio.to_thread(source.read, chunk_size)
+            if not chunk:
+                break
+            yield chunk
+
+
 async def _upload_private_blob(path: Path, pathname: str, content_type: str) -> None:
     try:
         from vercel import blob
@@ -592,16 +602,15 @@ async def _upload_private_blob(path: Path, pathname: str, content_type: str) -> 
         raise HTTPException(status_code=503, detail="SDK Python vercel-blob belum terpasang.") from exc
 
     try:
-        payload = await asyncio.to_thread(path.read_bytes)
+        size_bytes = path.stat().st_size
         await blob.put_blob(
             pathname,
-            payload,
+            _iter_file_chunks(path),
             access="private",
             content_type=content_type,
             add_random_suffix=False,
-            multipart=len(payload) > 100 * 1024 * 1024,
+            multipart=size_bytes > 100 * 1024 * 1024,
         )
-        del payload
     except Exception as exc:
         raise HTTPException(status_code=502, detail=f"Gagal menyimpan artefak ke private Blob: {exc}") from exc
 
