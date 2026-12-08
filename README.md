@@ -279,6 +279,12 @@ StructuraRAG/
 ├── README.md
 ├── requirements.txt
 ├── index.py
+├── package.json
+├── api/
+│   ├── structurarag-blob-upload.ts
+│   └── structurarag-blob-download.ts
+├── lib/
+│   └── structurarag-blob-security.ts
 ├── Tools_Formatting/
 │   ├── convert_pdf_batch.py
 │   ├── analyze_gold_standard.py
