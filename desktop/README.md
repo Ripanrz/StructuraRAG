@@ -87,8 +87,8 @@ Download from:
 ## Limitations
 
 - This is a Windows x64 build target, not a Rust rewrite of the Python document engines.
-- The Tauri UI uses the current StructuraRAG frontend; V1 remains a second window until its original source project is available for a unified UI.
-- V1 runs from the original PyInstaller executable. If it is not supplied to the build, only StructuraRAG is included.
+- The Tauri UI uses the current StructuraRAG frontend; the formatter remains a second window until its original source project is available for a unified UI.
+- The formatter runs from the original PyInstaller executable. If it is not supplied to the build, only StructuraRAG is included.
 - AI Lokal still requires a reachable Ollama/OpenAI-compatible endpoint; Rule-Based remains offline.
 - OCR still requires a separately packaged/tested Tesseract runtime; this configuration does not claim OCR is bundled.
 - Application code is MIT-licensed as shown in the repository. The supplied V1 executable and third-party dependencies retain their respective license terms.
