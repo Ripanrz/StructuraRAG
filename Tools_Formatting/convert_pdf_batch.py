@@ -597,10 +597,18 @@ def build_rag_chunks(
             pending_images = []
 
         if kind == "table":
-            emit()
+            # An image-only anchor immediately before a table belongs with that
+            # table. Do not emit an empty image-only chunk and lose its metadata.
+            leading_images = (
+                [item for item in current if item["type"] == "image"]
+                if current and not any(item["content"] for item in current)
+                else []
+            )
+            if current and not leading_images:
+                emit()
             current_heading = dict(path)
             current_legal = dict(legal)
-            current = [block]
+            current = [*leading_images, block]
             emit()
             continue
 
