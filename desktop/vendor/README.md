@@ -1,17 +1,22 @@
 # Optional private build input
 
-Place the user's original executable here when building the combined two-window desktop package:
+Place a copy of the supplied formatter executable here, renamed:
 
-DocumentFormatterV1.exe
+`StructuraRAG.exe`
 
-The build script expects a valid PyInstaller executable that supports:
-
-~~~powershell
-DocumentFormatterV1.exe --port 8765 --no-browser
-~~~
-
-The file is intentionally not committed to this repository. You can also pass its location with:
+The executable must support:
 
 ~~~powershell
-.\desktop\build-windows.ps1 -LegacyFormatterExe "C:\Path\To\App V1 - Portable - Update 6.exe"
+StructuraRAG.exe --port 8765 --no-browser
 ~~~
+
+The build script bundles this file at `legacy/StructuraRAG.exe` and starts it as the second desktop window. The file is intentionally not committed to this repository.
+
+You can also pass its path explicitly:
+
+~~~powershell
+.\desktop\build-windows.ps1 -StructuraRAGExe "C:\Path\To\StructuraRAG.exe"
+~~~
+
+Only the packaged filename is normalized. The original executable contents are retained.
+

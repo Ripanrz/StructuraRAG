@@ -163,5 +163,25 @@ class VercelDeploymentContractTests(unittest.TestCase):
         self.assertIn("RAG chunks JSONL", html)
 
 
+    def test_vercel_uses_direct_function_upload_without_blob_integration(self) -> None:
+        self.assertEqual(app_module.VERCEL_MAX_UPLOAD_BYTES, 4 * 1024 * 1024)
+        routes = {route.path for route in app_module.app.routes}
+        self.assertIn("/api/convert", routes)
+        self.assertNotIn("/api/convert-blob", routes)
+        self.assertFalse((ROOT / "api" / "structurarag-blob-upload.ts").exists())
+        self.assertFalse((ROOT / "api" / "structurarag-blob-download.ts").exists())
+        self.assertFalse((ROOT / "webapp" / "static" / "blob-upload-client.ts").exists())
+
+        html = (ROOT / "webapp" / "static" / "index.html").read_text(encoding="utf-8")
+        self.assertNotIn("/api/convert-blob", html)
+        self.assertNotIn("StructuraRAGBlobUpload", html)
+        self.assertNotIn("Private Vercel Blob", html)
+
+        config = json.loads((ROOT / "vercel.json").read_text(encoding="utf-8"))
+        self.assertNotIn("buildCommand", config)
+        requirements = (ROOT / "requirements.txt").read_text(encoding="utf-8")
+        self.assertNotIn("vercel-blob", requirements)
+
+
 if __name__ == "__main__":
     unittest.main()

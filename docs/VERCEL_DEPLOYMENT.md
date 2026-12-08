@@ -126,15 +126,15 @@ The current hosted route is deliberately conservative:
 
 Deployment size is a separate platform limit, not the PDF upload limit or the function response limit. Vercel's account limits list a maximum static-file upload size of 100 MB on Hobby and 1 GB on Pro. This is a platform-enforced static asset limit, not a configurable project deployment-bundle threshold. Function bundle limits are separate: Python Functions have a 500 MB uncompressed standard ceiling, with up to 5 GB available through the Large Functions beta on eligible Fluid Compute projects. includeFiles/excludeFiles only control which files enter the function bundle—they do not define a custom size cap. The repository therefore does not add a fictional 100 MB deployment-size setting.
 
-- Default upload limit: 4 MiB, below the standard Vercel Function request-body limit.
+- Application PDF upload limit: 4 MiB. Vercel's standard Function request and response body limit is 4.5 MB; the repository keeps a margin below it.
 - Synchronous processing timeout: 240 seconds, with maxDuration configured to 300 seconds.
 - DOCX is the default response. The user may request a RAG Bundle ZIP with DOCX, DSL TXT, JSONL chunks, and manifest.
 - The selected artifact is returned directly; generated files are not persisted after the request.
 - The 4 MiB response limit applies to DOCX and ZIP bundle alike.
 
-Vercel announced a 20 MiB request-body public beta on November 20, 2026. It requires opting in with VERCEL_SUPPORT_LARGE_REQUEST_BODY=1 and Performance (4 GB) memory. That does not remove the response-size limit, nor does it turn this synchronous route into a durable job system. I recommend keeping the 4 MiB default until the large-upload path is separately tested.
+Vercel announced a 20 MiB request-body public beta on November 20, 2026. It requires opting in with VERCEL_SUPPORT_LARGE_REQUEST_BODY=1 and Performance (4 GB) memory. StructuraRAG does not opt into that beta: the application remains capped at 4 MiB, and the response-body limit remains 4.5 MB. A larger request limit would not make this synchronous conversion path durable or suitable for large-document batches.
 
-For large PDFs, lengthy OCR, or batch processing, use a durable worker architecture with object storage (private Blob or S3-compatible storage), a persistent queue, and a worker service. Do not rely on in-process threads, SQLite, or the temporary filesystem for durable Vercel jobs.
+For large PDFs, lengthy OCR, or batch processing, use a durable worker architecture with external object storage, such as an S3-compatible service, a persistent queue, and a worker service. Do not rely on in-process threads, SQLite, or the temporary filesystem for durable Vercel jobs.
 
 ## 7. Local development and deployment commands
 
@@ -189,6 +189,6 @@ You can also connect the GitHub repository in Vercel for automatic preview deplo
 - [ ] Set STRUCTURARAG_ACCESS_PASSWORD or enable Vercel Deployment Protection.
 - [ ] Use HTTPS for external model endpoints.
 - [ ] Keep model keys and OAuth secrets in Vercel Environment Variables.
-- [ ] Do not store uploaded legal documents in a public Blob store.
+- [ ] Do not upload confidential legal documents to an unprotected public deployment.
 - [ ] Review model-host access logs and data-retention policy.
 - [ ] Do not enable ChatGPT plan OAuth before written approval for remote-hosted use.

@@ -255,5 +255,68 @@ class DocumentPreprocessingTests(unittest.TestCase):
             self.assertEqual(sha256_file(path), __import__("hashlib").sha256(payload).hexdigest())
 
 
+    def test_rule_based_dsl_joins_wrapped_lines_and_separates_pdf_text_blocks(self) -> None:
+        events = [
+            {"kind": "text", "text": "Kalimat pertama yang\nterpotong karena\nline wrap."},
+            {"kind": "text", "text": "Kalimat kedua adalah paragraf baru."},
+        ]
+        dsl = fallback_page_dsl(1, events)
+        self.assertIn("Kalimat pertama yang terpotong karena line wrap.", dsl)
+        self.assertIn("\n\nKalimat kedua adalah paragraf baru.", dsl)
+
+    def test_chunker_tracks_pasals_ayat_and_subitems_as_separate_legal_paths(self) -> None:
+        dsl = (
+            "@PAGE 1\n@h0 Peraturan Contoh\n@h1 BAB I KETENTUAN UMUM\n"
+            "Pasal 1\nKetentuan mengenai ruang lingkup.\n\n"
+            "(1) Setiap orang wajib memenuhi ketentuan pertama.\n\n"
+            "(2) Setiap orang wajib memenuhi ketentuan kedua.\n\n"
+            "a) Ketentuan turunan pertama.\n\n"
+            "Pasal 2\nKetentuan mengenai pelaksanaan."
+        )
+        chunks = build_rag_chunks(dsl, "regulation.pdf", max_chars=350, document_id="legal")
+        paths = [[item["label"] for item in chunk["metadata"]["legal_path"]] for chunk in chunks]
+        self.assertTrue(any("Pasal 1" in path for path in paths))
+        self.assertTrue(any("(1)" in path for path in paths))
+        self.assertTrue(any("(2)" in path for path in paths))
+        self.assertTrue(any("a)" in path for path in paths))
+        self.assertTrue(any("Pasal 2" in path for path in paths))
+        for chunk in chunks:
+            self.assertEqual(chunk["schema_version"], "2.0")
+            self.assertEqual(chunk["chunking_strategy"], "structure-aware-legal-v2")
+            self.assertIn("source_pages", chunk["metadata"])
+            if "(1)" in chunk["content"]:
+                self.assertNotIn("(2)", chunk["content"])
+
+    def test_oversized_atomic_table_row_is_preserved_and_flagged(self) -> None:
+        row = ("1 | " + ("uraian penting tidak boleh dipotong " * 20)).rstrip()
+        dsl = (
+            "@PAGE 1\n@h0 Peraturan\n@TABLE_START\n"
+            "KOLOM: Nomor | Uraian\n" + row + "\n2 | Ringkas\n@TABLE_END"
+        )
+        chunks = build_rag_chunks(dsl, "table.pdf", max_chars=300, document_id="table")
+        table_chunks = [chunk for chunk in chunks if "table" in chunk["metadata"]["block_types"]]
+        self.assertTrue(any(row in chunk["content"] for chunk in table_chunks))
+        self.assertTrue(any(
+            any(unit["type"] == "table_row" for unit in chunk["metadata"]["oversized_atomic_units"])
+            for chunk in table_chunks
+        ))
+        self.assertTrue(all("KOLOM: Nomor | Uraian" in chunk["content"] for chunk in table_chunks))
+
+    def test_chunk_summary_reports_target_overflow_and_page_coverage(self) -> None:
+        from Tools_Formatting.convert_pdf_batch import summarize_rag_chunks
+
+        chunks = build_rag_chunks(
+            "@PAGE 1\n@h0 Dokumen\nPasal 3\n" + ("Kata penting " * 60),
+            "long-legal.pdf",
+            max_chars=300,
+            document_id="summary",
+        )
+        summary = summarize_rag_chunks(chunks, 300)
+        self.assertEqual(summary["schema_version"], "2.0")
+        self.assertEqual(summary["strategy"], "structure-aware-legal-v2")
+        self.assertEqual(summary["chunk_count"], len(chunks))
+        self.assertEqual(summary["pages_covered"], [1])
+        self.assertGreaterEqual(summary["paragraph_split_parts"], 0)
+
 if __name__ == "__main__":
     unittest.main()

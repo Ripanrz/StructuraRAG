@@ -23,7 +23,7 @@ StructuraRAG preprocesses **PDF documents** into reviewable, structure-aware out
 
 The primary output is a **DOCX file**. For every successfully converted PDF, the CLI also writes:
 - a DSL text sidecar (.txt) with page, heading, table, and image-anchor markers;
-- deterministic heading-aware RAG chunks (.chunks.jsonl);
+- versioned structure-aware legal RAG chunks (.chunks.jsonl), with Pasal/Ayat paths, continuation IDs, table parts, and provenance;
 - a conversion manifest (.manifest.json) with source hash, counts, provider, and warnings;
 - an append-only batch-report.jsonl for the CLI run.
 
@@ -133,42 +133,47 @@ Exit codes:
 - 1: one or more selected PDFs failed.
 - 2: invalid arguments, missing input directory, or no PDFs selected.
 
-## RAG chunk structure
+## RAG chunk structure v2
 
-Each line in <source>.chunks.jsonl is an independent JSON object:
+Each line in the .chunks.jsonl file is an independent JSON object. The v2 chunker preserves the observed heading hierarchy and adds explicit legal-unit paths for Pasal, Ayat, and numbered or lettered items.
 
 ~~~json
 {
   "chunk_id": "a3e31d5c8b21-00001",
   "document_id": "a3e31d5c8b21",
-  "content": "Document title > Chapter one\n\nThe body text of this chunk...",
+  "schema_version": "2.0",
+  "chunking_strategy": "structure-aware-legal-v2",
+  "content": "Peraturan > BAB I > Pasal 1\\n\\nKetentuan ...",
   "metadata": {
     "source_file": "regulation.pdf",
     "source_pages": [1, 2],
-    "heading_path": [
-      {"level": 0, "text": "Document title"},
-      {"level": 1, "text": "Chapter one"}
-    ],
-    "block_types": ["paragraph", "table"],
+    "heading_path": [{"level": 0, "text": "Peraturan"}, {"level": 1, "text": "BAB I"}],
+    "legal_path": [{"unit": "pasal", "label": "Pasal 1"}, {"unit": "ayat", "label": "(1)"}],
+    "block_types": ["paragraph"],
+    "paragraph_ids": ["a3e31d5c8b21-p000001"],
+    "paragraph_parts": [],
     "image_anchors": [],
     "sequence": 1,
-    "table_parts": []
+    "table_parts": [],
+    "oversized_atomic_units": [],
+    "content_chars": 1234,
+    "max_chars": 3500,
+    "over_budget": false
   }
 }
 ~~~
 
-Design notes:
-- document_id is derived from the SHA-256 of the source PDF contents.
-- chunk_id combines the document ID and a zero-padded sequence.
-- source_pages preserves page provenance.
-- heading_path repeats the active hierarchy so a chunk can be interpreted independently.
-- oversized paragraphs are split at sentence/word boundaries without dropping words; tables are split only between complete rows, with KOLOM: headers repeated in continuation chunks;
-- source_pages retains all contributing pages, including tables that cross page boundaries; heading_path is repeated so chunks remain independently interpretable;
-- image anchors remain metadata rather than fabricated text; image bytes, captions, OCR, and visual embeddings are not included in chunk content;
-- content_chars, max_chars, and over_budget expose chunk-size diagnostics. A single indivisible table row, unbroken token, or unusually long heading path may exceed the target and is explicitly flagged;
-- chunks are grouped by heading path and block type; overlap is not added automatically.
+Chunking rules:
+- Join line-wrapped lines inside the same extracted PDF text block; preserve blank-separated paragraph boundaries.
+- Keep legal units (Pasal, Ayat, and numbered or lettered items) in separate paths so neighboring clauses are not silently combined.
+- Split oversized prose at sentence boundaries, then word boundaries, with paragraph continuation metadata.
+- Keep tables as separate retrieval units. Split oversized tables only between complete rows and repeat the detected KOLOM header.
+- Never cut an atomic table row or unbroken token only to meet the character target; flag any resulting overflow explicitly.
+- Preserve source pages, heading/legal paths, image anchors, paragraph IDs, and table-part references for traceability.
 
-Use .chunks.jsonl as a text-and-metadata input for your own embedding and vector-index layer. Choose the embedding model and vector database separately.
+The default 3500 is a character target, not a tokenizer token budget. Tokenizer-aware packing, semantic overlap, embeddings, and retrieval evaluation are not claimed. The chunker depends on upstream PDF reading order and table detection; review extracted output against the original source before indexing.
+
+Use the .chunks.jsonl file as structured input for your downstream embedding and vector-index layer. It is not itself an embedding or vector database.
 
 ## Processing modes
 
@@ -242,15 +247,9 @@ GitHub Actions runs these tests on pushes and pull requests to main.
 
 ## Web application and Vercel
 
-The FastAPI web interface accepts PDF files. The local app maintains a SQLite-backed job queue and job history. Completed local jobs can download both the primary DOCX and a RAG Bundle ZIP (DOCX, DSL TXT, JSONL chunks, and manifest). The Vercel route is stateless and synchronous: DOCX is the default response, with an optional RAG Bundle ZIP. It does not persist job history or generated artifacts after the request ends.
+The local FastAPI app maintains a SQLite-backed job queue and job history. Completed local jobs can download DOCX and a RAG Bundle ZIP. Vercel uses stateless synchronous Functions and sends PDF uploads directly through the Python Function. The application deliberately caps uploaded PDFs at 4 MiB, below Vercel's standard 4.5 MB Function request-body limit. Returned DOCX and RAG Bundle responses are also kept below the Function response-body limit.
 
-Vercel defaults:
-- maximum PDF upload: 4 MiB;
-- synchronous conversion timeout: 240 seconds (function max duration 300 seconds);
-- AI Lokal requires an HTTPS endpoint reachable by the Vercel Function;
-- Rule-Based can run without model credentials.
-
-Use an external worker and private object storage for larger files, OCR-heavy jobs, or durable batch processing. See docs/VERCEL_DEPLOYMENT.md.
+This repository does not use Vercel Blob or another object-storage integration in its Vercel deployment. Larger PDFs, scanned documents, or batch processing need a separate worker and external storage architecture; that is not part of the current Vercel deployment. See docs/VERCEL_DEPLOYMENT.md for deployment limits and configuration.
 
 ## Limitations and fidelity
 
@@ -292,13 +291,13 @@ Build on Windows:
 .\desktop\build-windows.ps1
 ~~~
 
-To include the supplied Document Formatter V1 application as a second desktop window, provide its original EXE:
+To include the supplied formatter as a second desktop window, pass a copy renamed to StructuraRAG.exe:
 
 ~~~powershell
-.\desktop\build-windows.ps1 -LegacyFormatterExe "C:\Path\To\StructuraRAG.exe"
+.\desktop\build-windows.ps1 -StructuraRAGExe "C:\Path\To\StructuraRAG.exe"
 ~~~
 
-The V1 executable is intentionally not committed to the repository. The default GitHub Actions workflow builds the StructuraRAG-only installer and uploads a downloadable NSIS EXE artifact. See [desktop build and integration notes](desktop/README.md).
+The optional formatter binary is not committed to the repository. The default GitHub Actions workflow builds the StructuraRAG-only installer and uploads a downloadable NSIS EXE artifact. See [desktop build and integration notes](desktop/README.md).
 
 ## License
 
