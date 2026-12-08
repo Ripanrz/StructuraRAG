@@ -22,7 +22,7 @@ use url::Url;
 
 struct DesktopProcesses {
     structurarag: Mutex<Option<CommandChild>>,
-    legacy_formatter: Mutex<Option<Child>>,
+    formatter: Mutex<Option<Child>>,
 }
 
 fn allocate_loopback_port() -> Result<u16, Box<dyn std::error::Error>> {
@@ -45,7 +45,7 @@ fn wait_for_backend(port: u16, timeout: Duration) -> bool {
     false
 }
 
-fn resolve_legacy_formatter<R: tauri::Runtime>(
+fn resolve_structurarag_formatter<R: tauri::Runtime>(
     app: &tauri::App<R>,
 ) -> Option<PathBuf> {
     if let Some(path) = std::env::var_os("STRUCTURARAG_LEGACY_FORMATTER_EXE") {
@@ -56,7 +56,7 @@ fn resolve_legacy_formatter<R: tauri::Runtime>(
     }
 
     if let Ok(resource_dir) = app.path().resource_dir() {
-        let bundled = resource_dir.join("legacy").join("DocumentFormatterV1.exe");
+        let bundled = resource_dir.join("legacy").join("StructuraRAG.exe");
         if bundled.is_file() {
             return Some(bundled);
         }
@@ -206,7 +206,7 @@ fn main() {
             // attachment is not stored in this Git repository. When supplied
             // at build time, the original application remains intact and runs
             // as its own local document-formatting window.
-            if let Some(legacy_exe) = resolve_legacy_formatter(app) {
+            if let Some(formatter_exe) = resolve_legacy_formatter(app) {
                 match allocate_loopback_port()
                     .and_then(|port| {
                         let child = spawn_legacy_formatter(&legacy_exe, port)?;
@@ -216,13 +216,13 @@ fn main() {
                         app.state::<DesktopProcesses>()
                             .legacy_formatter
                             .lock()
-                            .map_err(|_| std::io::Error::other("Legacy process lock poisoned"))?
+                            .map_err(|_| std::io::Error::other("Formatter process lock poisoned"))?
                             .replace(child);
 
                         if wait_for_backend(port, Duration::from_secs(45)) {
                             let url = Url::parse(&format!("http://127.0.0.1:{port}/"))?;
                             WebviewWindowBuilder::new(app, "formatter", WebviewUrl::External(url))
-                                .title("Document Formatter V1")
+                                .title("StructuraRAG Formatter")
                                 .inner_size(1440.0, 940.0)
                                 .min_inner_size(1024.0, 680.0)
                                 .resizable(true)
