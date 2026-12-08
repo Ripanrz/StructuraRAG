@@ -1,192 +1,146 @@
 # Deploy StructuraRAG to Vercel
 
-This repository contains a Vercel-compatible FastAPI entrypoint. The Vercel deployment uses a separate **stateless request/response path**; it does not use the local SQLite job queue or background thread.
+StructuraRAG uses a FastAPI Python Function for PDF extraction and a small Node.js Function pair for private Vercel Blob upload/download authorization. Local mode remains unchanged.
 
-## What works on Vercel today
+## What the Vercel deployment supports
 
-- Rule-Based PDF conversion (offline from AI providers).
-- AI Lokal through an HTTPS Ollama or OpenAI-compatible endpoint reachable by the Vercel Function.
-- DOCX returned directly to the browser (default).
-- Optional RAG Bundle ZIP containing DOCX, DSL TXT, JSONL chunks, and manifest.
-- Optional HTTP Basic protection using a Vercel environment variable.
+- Rule-Based PDF → DOCX + DSL TXT + RAG JSONL chunks + manifest.
+- AI Lokal through a reachable HTTPS Ollama/OpenAI-compatible endpoint.
+- DOCX or RAG Bundle (ZIP) outputs.
+- Private Vercel Blob uploads up to **100 MiB per PDF** when a private Blob store is connected.
+- Short-lived (five-minute) signed download URLs for private outputs.
+- HTTP Basic protection for the application and Blob token/download endpoints.
 
-The following are not yet available on the hosted Vercel path:
+The Vercel path is synchronous. It does not provide a durable job queue or multi-user history. A 100 MiB upload limit does not guarantee that every 100 MiB PDF can finish extraction within the Function time/memory budget; heavily scanned PDFs, large page counts, image-heavy PDFs, or OCR should use a dedicated worker.
 
-- ChatGPT plan OAuth inference. Remote-hosted use requires OpenAI approval and a dedicated persistent OAuth/session implementation.
-- Large-document asynchronous jobs and durable job history.
-- OCR unless a separately packaged and tested OCR runtime is added.
-- Multi-user accounts and per-user document history.
+## 1. Connect a private Vercel Blob store
 
-## 1. Deploy from GitHub
+1. Open **Vercel → Project → Storage**.
+2. Choose **Create Database → Blob**.
+3. Set access to **Private** (not Public).
+4. Connect the store to this StructuraRAG project and select Production and Preview environments as needed.
+5. Confirm Vercel has added **BLOB_READ_WRITE_TOKEN** to the project environment.
 
-1. Push the latest main branch to GitHub.
-2. Open the Vercel dashboard and choose **Add New → Project**.
-3. Import **Ripanrz/StructuraRAG**.
-4. Set the Root Directory to the repository root, shown as a single dot.
-5. Let Vercel detect the Python/FastAPI application. Do not add a Node.js build command.
-6. Keep the Python version at 3.12 (pinned in .python-version).
-7. Deploy.
+Private storage matters because legal/regulatory PDFs and derived DOCX files should not be publicly readable. The browser receives only a short-lived signed GET URL scoped to one output object; the read/write token stays server-side.
 
-The project includes:
-
-- index.py: Vercel FastAPI entrypoint.
-- requirements.txt: root-level Python dependencies.
-- vercel.json: function duration and files required by the converter.
-- webapp/app.py: FastAPI application and stateless Vercel conversion route.
-
-## 2. Set environment variables
+## 2. Set required environment variables
 
 Open **Vercel → Project → Settings → Environment Variables**.
 
-Before deploying, enable **Automatically expose System Environment Variables** in the project's environment-variable settings. The application relies on Vercel's `VERCEL=1` flag to activate its serverless routes and on the `VERCEL_URL` / `VERCEL_PROJECT_PRODUCTION_URL` values to validate the request host. If these system variables are not exposed, the app can incorrectly start in local-only mode and return 403/404 responses.
-
-Recommended minimum:
+Enable **Automatically expose System Environment Variables**.
 
 | Variable | Value | Required |
 |---|---|---|
-| STRUCTURARAG_ACCESS_PASSWORD | A long unique password | Strongly recommended before public use |
-| STRUCTURARAG_ACCESS_USERNAME | structurarag or your own username | Optional |
-| STRUCTURARAG_ALLOWED_HOSTS | Comma-separated additional domains, if any | Only for extra aliases not exposed by Vercel system variables |
-| STRUCTURARAG_VERCEL_MAX_UPLOAD_BYTES | 4194304 | Default is 4 MiB |
-| STRUCTURARAG_VERCEL_CONVERT_TIMEOUT | 240 | Default is 240 seconds |
-| STRUCTURARAG_PAGES_PER_CALL | 1 | Default is 1 |
+| BLOB_READ_WRITE_TOKEN | Automatically supplied when the private Blob store is connected | Required for 100 MiB direct upload |
+| STRUCTURARAG_ACCESS_PASSWORD | Long, unique password | Required for Blob upload/download endpoints |
+| STRUCTURARAG_ACCESS_USERNAME | structurarag or your preferred username | Optional |
+| STRUCTURARAG_ALLOWED_HOSTS | Comma-separated additional domain names | Only for custom aliases not covered by Vercel system variables |
+| STRUCTURARAG_VERCEL_BLOB_MAX_UPLOAD_BYTES | 104857600 | Optional; default and hard cap are 100 MiB |
+| STRUCTURARAG_VERCEL_DIRECT_UPLOAD_BYTES | 4194304 | Optional; direct Function fallback remains capped at 4 MiB |
+| STRUCTURARAG_VERCEL_CONVERT_TIMEOUT | 240 | Optional; default 240 seconds |
+| STRUCTURARAG_PAGES_PER_CALL | 1 | Recommended starting value |
 
-The Vercel function accepts small PDFs and processes them synchronously. The default artifact is DOCX. The UI also offers a RAG Bundle ZIP containing the DOCX, DSL TXT, chunks JSONL, and manifest. The Function returns the selected artifact directly; uploads and generated files are not persisted after the request.
+Do not put BLOB_READ_WRITE_TOKEN or the Basic Auth password in frontend JavaScript, source files, GitHub, or .env.example.
 
-**Access control:** `STRUCTURARAG_ACCESS_PASSWORD` is optional. When it is set, the app enforces HTTP Basic Authentication on the page and API routes. When omitted, app-level Basic Authentication is disabled and the production URL is publicly reachable unless a separate Vercel access-control policy protects it. Anyone who can reach the endpoint may submit PDFs; avoid uploading confidential documents to an unprotected public deployment. Keep passwords in Vercel Environment Variables, never in source code.
+## 3. How the 100 MiB path works
 
-The host guard automatically permits Vercel's `VERCEL_URL`, `VERCEL_BRANCH_URL`, and `VERCEL_PROJECT_PRODUCTION_URL` system domains. Add only any additional custom alias to `STRUCTURARAG_ALLOWED_HOSTS`; these system variables are populated when **Automatically expose System Environment Variables** is enabled for the project.
+The web UI uses this flow when BLOB_READ_WRITE_TOKEN is present:
 
-## 3. Verify the deployment
+1. Browser requests a short-lived upload token from /api/structurarag-blob-upload.
+2. The Node.js route authenticates the user and issues a token limited to PDF files under the structurarag-input/ prefix and 100 MiB.
+3. The browser uploads directly to **private Vercel Blob**. The PDF bytes do not pass through the Python Function request body.
+4. /api/convert-blob receives only a small JSON payload containing the Blob pathname and processing options.
+5. The Python Function downloads the private Blob as a stream to temporary storage, validates the PDF signature/size, and invokes the existing converter.
+6. DOCX or RAG Bundle is uploaded to structurarag-output/ in private Blob.
+7. The input PDF is deleted after successful output creation. The browser requests a five-minute signed GET URL for the output.
+
+The browser never receives the Blob read/write token. Upload authorization requires the application's HTTP Basic password.
+
+### Why not simply increase FastAPI's upload setting?
+
+Vercel's standard Function request-body limit is 4.5 MB. The November 20, 2026 public beta raises it to 20 MiB with specific runtime/memory requirements, which is still below 100 MiB. Raising an application constant cannot override the platform's request-body limit. Client-side Blob uploads avoid sending the large file through the Function request body.
+
+The legacy /api/convert multipart endpoint remains available for small files and is capped at 4 MiB. When private Blob is not connected, the UI reports this smaller limit rather than claiming 100 MiB.
+
+## 4. Function limits and processing quality
+
+vercel.json sets index.py to maxDuration 300. The upload Function itself handles only the token exchange; the Python Function still performs extraction and conversion.
+
+The Blob path streams the incoming PDF to disk instead of reading the whole source file into Python memory. PyMuPDF and downstream DOCX generation still consume resources according to page count, images, detected tables, and rendering/OCR workload. A 100 MiB scanned document can be much more expensive than a 100 MiB text-based document.
+
+Use an external worker and durable queue for:
+- OCR-heavy scanned documents;
+- very large page counts;
+- batch submissions;
+- conversions that exceed the Function timeout or memory ceiling;
+- retries, job status, and durable audit history.
+
+For Blob uploads over 100 MB, Vercel recommends multipart uploads; the browser helper enables multipart mode from 50 MiB so retries work for large files.
+
+## 5. Outputs and data retention
+
+- Uploaded input PDFs are deleted from Blob after a successful conversion.
+- If conversion fails before cleanup, the input may remain in private Blob and should be removed through the Vercel Blob dashboard.
+- Output DOCX/ZIP objects remain in private Blob so the user can download them. The signed URL expires after five minutes; expiry does not delete the stored object.
+- Delete output objects from the Vercel Blob dashboard when they are no longer required. Storage and transfer usage may incur charges according to your Vercel plan.
+- The current deployment does not maintain a persistent per-user job history.
+
+## 6. Verify deployment
 
 After deployment, open:
-
 - https://YOUR-PROJECT.vercel.app/
 - https://YOUR-PROJECT.vercel.app/api/health
 
-The health endpoint should report:
-
-- runtime: "vercel"
+With the private Blob store connected and STRUCTURARAG_ACCESS_PASSWORD set, health should show:
+- runtime: vercel
+- blob_upload_available: true
+- max_upload_bytes: 104857600
 - providers.heuristic.available: true
-- providers.local.configured: false until an endpoint is configured
-- providers.cloud_oauth.available: false until the hosted OAuth use case is approved and implemented
 
-Select **Rule-Based · Offline**, upload a small text-based PDF, and keep the default **DOCX utama** output or choose **RAG Bundle** to download the DOCX plus DSL TXT, chunks JSONL, and manifest in one ZIP.
+The UI should show **100 MiB · private Blob**. If Blob is not connected, it should report the smaller direct-upload limit instead.
 
-## 4. Enable AI Lokal on Vercel
+## 7. AI Lokal
 
-Vercel cannot reach http://127.0.0.1:11434 on your personal laptop. A hosted Function runs remotely. For AI Lokal on Vercel, run Ollama or another OpenAI-compatible model server on a machine/VPS that is securely reachable over HTTPS.
+Vercel cannot reach 127.0.0.1:11434 on your laptop. A hosted Function runs remotely. Run Ollama or another OpenAI-compatible model server on a host reachable over HTTPS.
 
-Example Ollama setup on the model host:
+Set:
+- STRUCTURARAG_LOCAL_AI_BASE_URL=https://YOUR-SECURE-MODEL-HOST/v1
+- STRUCTURARAG_LOCAL_AI_MODEL=qwen2.5:7b-instruct
+- STRUCTURARAG_LOCAL_AI_API_KEY=... if the gateway requires a bearer token
 
-~~~bash
-ollama pull qwen2.5:7b-instruct
-ollama serve
-~~~
+Do not expose an unauthenticated Ollama port to the public internet.
 
-Expose the model only through an authenticated HTTPS gateway or private tunnel. Do not publish an unauthenticated Ollama port to the public internet.
+## 8. Install and deploy
 
-Then add these Vercel environment variables:
+Vercel runs npm run build:vercel to bundle the small browser upload helper from @vercel/blob/client. Python dependencies, including vercel-blob, are installed from the root requirements.txt.
 
-| Variable | Example |
-|---|---|
-| STRUCTURARAG_LOCAL_AI_BASE_URL | https://YOUR-SECURE-MODEL-HOST/v1 |
-| STRUCTURARAG_LOCAL_AI_MODEL | qwen2.5:7b-instruct |
-| STRUCTURARAG_LOCAL_AI_API_KEY | Gateway bearer token (if required) |
+Local setup remains:
 
-The local provider sends requests to /chat/completions using the OpenAI-compatible protocol. The API key stays in the server environment and is not sent to browser JavaScript. After adding environment variables, redeploy and select **AI Lokal**.
-
-For a local desktop deployment, the default endpoint is http://127.0.0.1:11434/v1; configure Ollama on the same machine as the StructuraRAG server.
-
-## 5. Cloud AI and ChatGPT OAuth
-
-The intended Cloud AI option is **Sign in with ChatGPT**, not a browser-stored API key.
-
-There is an important platform/permission distinction:
-
-- ChatGPT OAuth identity sign-in does not, by itself, grant access to a user's ChatGPT plan for model inference.
-- OpenAI documents ChatGPT plan usage for eligible open-source clients, but states that paid or remotely hosted applications should complete its interest/approval process.
-- StructuraRAG on Vercel is a remotely hosted service. Do not copy a local Codex CLI token, refresh token, or undocumented credential file into Vercel.
-- Therefore the Cloud OAuth option is shown as pending and intentionally disabled on this deployment until the remote-hosted use case is approved.
-
-Before enabling it:
-
-1. Review the official [Sign in with ChatGPT overview](https://developers.openai.com/siwc/token-sharing-open-source).
-2. Contact OpenAI through the approval/interest process described for remote-hosted usage.
-3. Obtain confirmation of the supported hosted OAuth flow, allowed scopes, client registration, callback URLs, and usage terms.
-4. Implement Authorization Code + PKCE, state/nonce validation, ID-token validation, token refresh, revocation, and per-user session handling according to the approved flow.
-5. Store OAuth credentials encrypted in a persistent database with strict per-user access controls. Never store them in browser local storage, source control, logs, or a shared unencrypted JSON file.
-6. Enable the Cloud OAuth selector only after the full flow and inference entitlement have been tested.
-
-Until these steps are completed, use Rule-Based or AI Lokal on Vercel. This is deliberate: the app must not present ordinary OAuth sign-in as proof that ChatGPT plan inference is authorized.
-
-## 6. Vercel limits and the large-file path
-
-The current hosted route is deliberately conservative:
-
-- Default upload limit: 4 MiB, below the standard Vercel Function request-body limit.
-- Synchronous processing timeout: 240 seconds, with maxDuration configured to 300 seconds.
-- DOCX is the default response. The user may request a RAG Bundle ZIP with DOCX, DSL TXT, JSONL chunks, and manifest.
-- The selected artifact is returned directly; generated files are not persisted after the request.
-- The 4 MiB response limit applies to DOCX and ZIP bundle alike.
-
-Vercel announced a 20 MiB request-body public beta on November 20, 2026. It requires opting in with VERCEL_SUPPORT_LARGE_REQUEST_BODY=1 and Performance (4 GB) memory. That does not remove the response-size limit, nor does it turn this synchronous route into a durable job system. I recommend keeping the 4 MiB default until the large-upload path is separately tested.
-
-For large PDFs, lengthy OCR, or batch processing, use a durable worker architecture with object storage (private Blob or S3-compatible storage), a persistent queue, and a worker service. Do not rely on in-process threads, SQLite, or the temporary filesystem for durable Vercel jobs.
-
-## 7. Local development and deployment commands
-
-Install dependencies:
-
-~~~bash
+~~~powershell
 python -m venv .venv
-# Windows PowerShell:
 .\.venv\Scripts\Activate.ps1
-# macOS / Linux:
-source .venv/bin/activate
-
 python -m pip install -r requirements.txt
-~~~
-
-Run the local app:
-
-~~~bash
 python -m uvicorn webapp.app:app --host 127.0.0.1 --port 8000
 ~~~
 
-Optional Vercel CLI deployment:
+Vercel deploy:
 
 ~~~bash
-npm install -g vercel
-vercel login
-vercel
-~~~
-
-After checking the preview deployment, deploy production:
-
-~~~bash
+npm install
+npm run build:vercel
 vercel --prod
 ~~~
-
-You can also connect the GitHub repository in Vercel for automatic preview deployments and production deploys from the configured branch.
 
 ## Troubleshooting
 
 | Symptom | Likely reason | Action |
 |---|---|---|
-| 404 or import error | Vercel root directory is wrong | Set Root Directory to repository root |
-| Missing pymupdf or docx | Root requirements.txt not used | Redeploy and inspect build logs |
-| 413 on upload or response | PDF or selected DOCX/RAG Bundle exceeds the 4 MiB request/response limit | Reduce PDF size, choose DOCX instead of ZIP, or use a durable direct-upload/worker design |
-| 504 on conversion | Runtime exceeds configured timeout | Use a smaller PDF or external worker |
-| AI Lokal unavailable | URL not set, not HTTPS, or unreachable | Configure a secure reachable model endpoint |
-| ChatGPT OAuth unavailable | Hosted inference entitlement not approved/implemented | Follow the Cloud OAuth approval steps above |
-| Missing static page/logo | Bundled paths are incomplete | Keep webapp/static/** included in vercel.json |
+| UI still shows 4 MiB | Private Blob not connected or Blob token unavailable | Create/connect a Private Blob store and redeploy |
+| Blob token endpoint returns 503 | BLOB_READ_WRITE_TOKEN or Basic Auth password is absent | Verify Vercel environment variables |
+| Blob token endpoint returns 401 | Browser Basic Auth session not active | Reload and sign in to the application |
+| Upload rejected above 100 MiB | Per-file limit reached | Reduce PDF size or use a separate ingestion/worker service |
+| 413 on legacy /api/convert | File sent through Function request body | Use the direct private Blob path shown by the UI |
+| 504 during processing | PDF exceeds synchronous runtime budget | Use a durable external worker |
+| Signed download URL expires | Five-minute URL expired | Re-run the download-link request while the page remains open, or rerun the conversion if needed |
+| AI Lokal unavailable | Model host not reachable from Vercel | Configure a secure HTTPS endpoint |
 
-## Security checklist
-
-- [ ] Set STRUCTURARAG_ACCESS_PASSWORD or enable Vercel Deployment Protection.
-- [ ] Use HTTPS for external model endpoints.
-- [ ] Keep model keys and OAuth secrets in Vercel Environment Variables.
-- [ ] Do not store uploaded legal documents in a public Blob store.
-- [ ] Review model-host access logs and data-retention policy.
-- [ ] Do not enable ChatGPT plan OAuth before written approval for remote-hosted use.
