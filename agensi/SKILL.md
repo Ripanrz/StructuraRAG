@@ -1,6 +1,6 @@
 ---
 name: structurarag-pdf-to-rag
-description: Convert PDF files into a clean structured DOCX, page-aware DSL text, and deterministic heading-aware RAG chunks with StructuraRAG. Use when an agent needs PDF-to-DOCX conversion, table and image extraction, document-structure preservation, or JSONL chunks for downstream retrieval.
+description: Convert PDF files into reviewable DOCX, page-aware DSL, and structure-aware legal RAG JSONL chunks with StructuraRAG. Use when an agent needs PDF-to-DOCX conversion, source-order and table preservation, Pasal/Ayat-aware chunking, or provenance-rich JSONL for downstream retrieval.
 summary: Offline-first PDF preprocessing that produces reviewable DOCX and RAG-ready JSONL sidecars with deterministic validation.
 version: "1.0.0"
 tags:
@@ -43,8 +43,8 @@ For each successfully converted PDF named source.pdf, StructuraRAG writes:
 |---|---|
 | source.docx | Primary human-reviewable document. Headings use Word heading styles, tables become native Word tables, and supported images are embedded. |
 | source.txt | DSL sidecar containing page, heading, table, and image-anchor markers. |
-| source.chunks.jsonl | One JSON object per deterministic RAG chunk, with content and metadata such as source pages, heading path, block types, image anchors, and table continuation parts. |
-| source.manifest.json | Source SHA-256, output names, page/image/chunk counts, provider, and warnings. |
+| source.chunks.jsonl | One JSON object per v2 structure-aware legal chunk, with heading/legal path, paragraph and table part metadata, source pages, image anchors, and character-target audit signals. |
+| source.manifest.json | Source SHA-256, output names, page/image/chunk counts, provider, warnings, and document-level chunking audit summary. |
 | batch-report.jsonl | Append-only result report for attempted PDFs in the CLI run. |
 
 The primary deliverable remains DOCX. JSONL is a separate sidecar for downstream retrieval; it is not an alternative DOCX extension, embedding, or vector index.
@@ -133,7 +133,21 @@ python Tools_Formatting/convert_pdf_batch.py --input-dir "./input-pdfs" --output
 
 The CLI uses the PDF basename for output names. Avoid two PDFs with the same basename in one batch because they target the same output name.
 
-## 4. CLI options
+## 4. Structure-aware legal chunking v2
+
+Chunking is performed after DSL reconstruction. It is designed to preserve the structure actually observed in the extracted source:
+
+1. Keep the observed `@h0`–`@h5` heading path.
+2. Track explicit legal units such as `Pasal 12`, `(1)`, `(2)`, and numbered/lettered sub-items in `metadata.legal_path`.
+3. Join line-wrapped text lines within an extracted text block, while respecting blank paragraph boundaries in the DSL.
+4. Prefer whole paragraphs. If a paragraph exceeds the target, split it at sentence boundaries and then word boundaries.
+5. Keep each table row intact. Large tables may be divided between complete rows, repeating the detected `KOLOM:` header.
+6. If one indivisible legal paragraph or table row is larger than the target, preserve it and record it in `metadata.oversized_atomic_units` rather than breaking its structure.
+7. Keep page provenance, paragraph/table IDs, image anchors, and character counts in each chunk; the manifest records aggregate chunking statistics.
+
+The 3500 default is a **character target**, not a tokenizer token budget. This is a deterministic structural strategy, not semantic chunking or a guarantee that every PDF layout was extracted correctly. It does not create embeddings or evaluate retrieval quality. For legal, regulatory, financial, or safety-critical documents, compare the DSL and chunks with the source PDF before indexing.
+
+## 5. CLI options
 
 | Option | Meaning |
 |---|---|
@@ -141,7 +155,7 @@ The CLI uses the PDF basename for output names. Avoid two PDFs with the same bas
 | --input-dir DIR | Convert PDFs located directly in a directory; not recursive. Defaults to the repository's pdf-e-hukum folder. |
 | --output-dir DIR | Output directory. Defaults to docx-e-hukum-generated. |
 | --provider NAME | heuristic (default), local, openai, or codex. |
-| --chunk-max-chars N | Approximate maximum characters per RAG chunk. Default 3500; minimum 300. This is a character budget, not a tokenizer-based token limit. |
+| --chunk-max-chars N | Target characters per v2 chunk. Default 3500; minimum 300. Whole legal paragraphs/table rows may exceed it and are flagged; this is not a tokenizer token limit. |
 | --pages-per-call N | Pages grouped in each AI request and extraction batch. Default 2; minimum 1. |
 | --model MODEL | Model name for the direct OpenAI adapter or optional Codex model selection. |
 | --base-url URL | Base URL for the direct OpenAI Responses API adapter. |
