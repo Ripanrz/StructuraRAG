@@ -22,7 +22,7 @@ use url::Url;
 
 struct DesktopProcesses {
     structurarag: Mutex<Option<CommandChild>>,
-    legacy_formatter: Mutex<Option<Child>>,
+    formatter: Mutex<Option<Child>>,
 }
 
 fn allocate_loopback_port() -> Result<u16, Box<dyn std::error::Error>> {
@@ -45,10 +45,10 @@ fn wait_for_backend(port: u16, timeout: Duration) -> bool {
     false
 }
 
-fn resolve_legacy_formatter<R: tauri::Runtime>(
+fn resolve_formatter<R: tauri::Runtime>(
     app: &tauri::App<R>,
 ) -> Option<PathBuf> {
-    if let Some(path) = std::env::var_os("STRUCTURARAG_LEGACY_FORMATTER_EXE") {
+    if let Some(path) = std::env::var_os("STRUCTURARAG_FORMATTER_EXE") {
         let candidate = PathBuf::from(path);
         if candidate.is_file() {
             return Some(candidate);
@@ -56,7 +56,7 @@ fn resolve_legacy_formatter<R: tauri::Runtime>(
     }
 
     if let Ok(resource_dir) = app.path().resource_dir() {
-        let bundled = resource_dir.join("legacy").join("DocumentFormatterV1.exe");
+        let bundled = resource_dir.join("legacy").join("StructuraRAG.exe");
         if bundled.is_file() {
             return Some(bundled);
         }
@@ -67,12 +67,12 @@ fn resolve_legacy_formatter<R: tauri::Runtime>(
         .unwrap_or_else(|| std::path::Path::new("."))
         .join("desktop")
         .join("vendor")
-        .join("DocumentFormatterV1.exe");
+        .join("StructuraRAG.exe");
 
     development_copy.is_file().then_some(development_copy)
 }
 
-fn spawn_legacy_formatter(
+fn spawn_formatter(
     executable: &PathBuf,
     port: u16,
 ) -> Result<Child, Box<dyn std::error::Error>> {
@@ -102,7 +102,7 @@ fn stop_processes(handle: &tauri::AppHandle) {
             }
         }
 
-        if let Ok(mut child) = state.legacy_formatter.lock() {
+        if let Ok(mut child) = state.formatter.lock() {
             if let Some(mut process) = child.take() {
                 #[cfg(windows)]
                 {
@@ -160,7 +160,7 @@ fn main() {
 
             app.manage(DesktopProcesses {
                 structurarag: Mutex::new(Some(structurarag_child)),
-                legacy_formatter: Mutex::new(None),
+                formatter: Mutex::new(None),
             });
 
             tauri::async_runtime::spawn(async move {
@@ -206,15 +206,15 @@ fn main() {
             // attachment is not stored in this Git repository. When supplied
             // at build time, the original application remains intact and runs
             // as its own local document-formatting window.
-            if let Some(legacy_exe) = resolve_legacy_formatter(app) {
+            if let Some(formatter_exe) = resolve_formatter(app) {
                 match allocate_loopback_port()
                     .and_then(|port| {
-                        let child = spawn_legacy_formatter(&legacy_exe, port)?;
+                        let child = spawn_formatter(&formatter_exe, port)?;
                         Ok((port, child))
                     }) {
                     Ok((port, child)) => {
                         app.state::<DesktopProcesses>()
-                            .legacy_formatter
+                            .formatter
                             .lock()
                             .map_err(|_| std::io::Error::other("Legacy process lock poisoned"))?
                             .replace(child);
@@ -222,23 +222,23 @@ fn main() {
                         if wait_for_backend(port, Duration::from_secs(45)) {
                             let url = Url::parse(&format!("http://127.0.0.1:{port}/"))?;
                             WebviewWindowBuilder::new(app, "formatter", WebviewUrl::External(url))
-                                .title("Document Formatter V1")
+                                .title("StructuraRAG Formatter")
                                 .inner_size(1440.0, 940.0)
                                 .min_inner_size(1024.0, 680.0)
                                 .resizable(true)
                                 .build()?;
                         } else {
-                            eprintln!("Document Formatter V1 tidak siap dalam 45 detik.");
+                            eprintln!("StructuraRAG Formatter tidak siap dalam 45 detik.");
                         }
                     }
                     Err(error) => {
-                        eprintln!("Document Formatter V1 tidak dapat dimulai: {error}");
+                        eprintln!("StructuraRAG Formatter tidak dapat dimulai: {error}");
                     }
                 }
             } else {
                 eprintln!(
-                    "Document Formatter V1 tidak disertakan. Letakkan file pada \
-                     desktop/vendor/DocumentFormatterV1.exe sebelum build untuk \
+                    "StructuraRAG Formatter tidak disertakan. Letakkan file pada \
+                     desktop/vendor/StructuraRAG.exe sebelum build untuk \
                      mengaktifkan jendela formatter kedua."
                 );
             }
