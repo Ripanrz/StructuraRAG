@@ -1,6 +1,6 @@
 param(
     [Parameter(Mandatory = $false)]
-    [string]$LegacyFormatterExe
+    [string]$StructuraRAGExe
 )
 
 $ErrorActionPreference = "Stop"
@@ -39,13 +39,13 @@ try {
 
     $legacyConfigPath = Join-Path $tauriRoot "tauri.legacy.conf.json"
     $legacyResourceDir = Join-Path $tauriRoot "resources"
-    if ($LegacyFormatterExe) {
-        $legacySource = (Resolve-Path -LiteralPath $LegacyFormatterExe).Path
+    if ($StructuraRAGExe) {
+        $legacySource = (Resolve-Path -LiteralPath $StructuraRAGExe).Path
         if (-not (Test-Path -LiteralPath $legacySource -PathType Leaf)) {
             throw "File Document Formatter V1 tidak ditemukan: $LegacyFormatterExe"
         }
         New-Item -ItemType Directory -Force -Path $legacyResourceDir | Out-Null
-        Copy-Item -LiteralPath $legacySource -Destination (Join-Path $legacyResourceDir "DocumentFormatterV1.exe") -Force
+        Copy-Item -LiteralPath $legacySource -Destination (Join-Path $legacyResourceDir "StructuraRAG.exe") -Force
         $legacyConfig = @{
             bundle = @{
                 resources = @{
@@ -54,7 +54,7 @@ try {
             }
         } | ConvertTo-Json -Depth 10
         Set-Content -LiteralPath $legacyConfigPath -Value $legacyConfig -Encoding utf8
-        Write-Host "Document Formatter V1 akan dibundel sebagai jendela kedua."
+        Write-Host "StructuraRAG Formatter akan dibundel sebagai jendela kedua."
     }
     else {
         Remove-Item -LiteralPath $legacyConfigPath -Force -ErrorAction SilentlyContinue
