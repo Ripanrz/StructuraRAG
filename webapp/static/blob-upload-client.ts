@@ -21,6 +21,7 @@ async function uploadPdf(file: File, onProgress?: ProgressCallback) {
 
   const result = await upload(pathname, file, {
     access: "private",
+    contentType: "application/pdf",
     handleUploadUrl: "/api/structurarag-blob-upload",
     multipart: file.size >= 50 * 1024 * 1024,
     onUploadProgress: (event) => {
