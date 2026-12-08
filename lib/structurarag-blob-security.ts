@@ -14,6 +14,11 @@ function privateBlobConfigured(): boolean {
   return hasStaticToken || hasOidc;
 }
 
+function privateBlobClientUploadConfigured(): boolean {
+  // handleUpload generates browser client tokens using the static read-write token.
+  return Boolean(process.env.BLOB_READ_WRITE_TOKEN);
+}
+
 function allowedHosts(): Set<string> {
   const values = [
     process.env.VERCEL_URL || "",
@@ -62,7 +67,7 @@ export function requireBlobAccess(request: Request): Response | null {
   const hostHeader = request.headers.get("host") || url.host;
   const host = hostHeader.split(":")[0].toLowerCase();
   const hosts = allowedHosts();
-  if (hosts.size && !hosts.has(host)) {
+  if (!hosts.has(host)) {
     return Response.json({ detail: "Host tidak diizinkan." }, { status: 403 });
   }
 
@@ -114,4 +119,4 @@ export function requireBlobAccess(request: Request): Response | null {
   return null;
 }
 
-export { privateBlobConfigured };
+export { privateBlobClientUploadConfigured, privateBlobConfigured };
