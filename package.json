@@ -3,7 +3,8 @@
   "private": true,
   "version": "1.0.0",
   "scripts": {
-    "build:vercel": "node scripts/build-vercel-client.mjs"
+    "build:vercel": "node scripts/build-vercel-client.mjs",
+    "typecheck": "tsc --noEmit"
   },
   "dependencies": {
     "@vercel/blob": "^2.4.0"
