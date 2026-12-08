@@ -1,5 +1,5 @@
 import { handleUpload, type HandleUploadBody } from "@vercel/blob/client";
-import { requireBlobAccess } from "./_shared/security";
+import { requireBlobAccess } from "../lib/structurarag-blob-security";
 
 const MAX_PDF_BYTES = 100 * 1024 * 1024;
 const INPUT_PREFIX = "structurarag-input/";
