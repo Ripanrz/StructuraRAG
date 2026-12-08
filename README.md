@@ -297,6 +297,24 @@ python tools/build_agensi_package.py --source agensi --output dist/structurarag-
 
 The builder checks frontmatter, required references/scripts, likely credential patterns, per-script size, file-count/archive-size limits, safe paths, and ZIP CRC. Generated dist/ files are git-ignored. The package does not embed the full converter or third-party dependencies; agents obtain the public repository and install the CLI requirements.
 
+## Windows Desktop Application (Tauri + Rust)
+
+A Windows x64 desktop build is available as a Tauri 2 shell with the current StructuraRAG application running locally as a PyInstaller sidecar. The Python engines remain unchanged; Rust manages the desktop lifecycle and local backend process.
+
+Build on Windows:
+
+~~~powershell
+.\desktop\build-windows.ps1
+~~~
+
+To include the supplied Document Formatter V1 application as a second desktop window, provide its original EXE:
+
+~~~powershell
+.\desktop\build-windows.ps1 -LegacyFormatterExe "C:\Path\To\App V1 - Portable - Update 6.exe"
+~~~
+
+The V1 executable is intentionally not committed to the repository. The default GitHub Actions workflow builds the StructuraRAG-only installer and uploads a downloadable NSIS EXE artifact. See [desktop build and integration notes](desktop/README.md).
+
 ## License
 
 StructuraRAG is distributed under the MIT License. See LICENSE. Third-party dependencies remain subject to their respective licenses.
