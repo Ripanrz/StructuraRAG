@@ -131,7 +131,7 @@ class VercelDeploymentContractTests(unittest.TestCase):
         security = (ROOT / "lib" / "structurarag-blob-security.ts").read_text(encoding="utf-8")
         browser = (ROOT / "webapp" / "static" / "blob-upload-client.ts").read_text(encoding="utf-8")
         self.assertIn("100 * 1024 * 1024", upload)
-        self.assertIn('allowedContentTypes: ["application/pdf"]', upload)
+        self.assertIn('"application/pdf", "application/octet-stream"', upload)
         self.assertIn("maximumSizeInBytes: MAX_PDF_BYTES", upload)
         self.assertIn("requireBlobAccess", upload)
         self.assertIn("requireBlobAccess", download)
