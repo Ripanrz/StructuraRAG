@@ -7,7 +7,7 @@ Document-processing engines: **existing Python backends packaged as PyInstaller 
 
 The Tauri shell starts the current StructuraRAG application as a local sidecar and opens it in the main window.
 
-The user's supplied **App V1 - Portable - Update 6.exe** was inspected as a PyInstaller one-file executable for Python 3.11. The archive contains a separate Document Formatter backend and frontend, including:
+The user's supplied **StructuraRAG.exe** was inspected as a PyInstaller one-file executable for Python 3.11. The archive contains a separate Document Formatter backend and frontend, including:
 - paired DOCX + reference PDF processing;
 - native DOCX parsing and structure reconstruction;
 - source-order and layout-aware PDF parsing;
@@ -56,7 +56,7 @@ The installer is the recommended artifact. Do not distribute only structurarag-d
 Pass the supplied V1 executable's full path:
 
 ~~~powershell
-.\desktop\build-windows.ps1 -LegacyFormatterExe "C:\Path\To\App V1 - Portable - Update 6.exe"
+.\desktop\build-windows.ps1 -LegacyFormatterExe "C:\Path\To\StructuraRAG.exe"
 ~~~
 
 The script adds the V1 EXE to the Tauri bundle at legacy/DocumentFormatterV1.exe. When the app starts:
