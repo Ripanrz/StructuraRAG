@@ -54,6 +54,12 @@ AI output is validated for ordered page markers, image-anchor retention, balance
 
 These checks reduce common errors but do not establish semantic accuracy. Reading order for complex layouts, table boundaries, image placement, and legal details must be reviewed.
 
+## RAG chunking v2
+
+The chunker first reconstructs paragraph boundaries, then groups content by heading path and explicit legal unit (Pasal, Ayat, and numbered/lettered item). Tables are separate retrieval units; oversized tables are divided only between complete rows and repeat the column header. Oversized prose is split at sentence boundaries, then word boundaries. Exact token and number preservation is checked on AI output before chunking. A whole legal paragraph or table row is never split solely to meet the target size; such exceptions are recorded in `oversized_atomic_units`.
+
+Each v2 JSONL record carries `schema_version`, `chunking_strategy`, `paragraph_ids`, `paragraph_parts`, `legal_path`, page provenance, table-part references, image anchors, actual character count, and whether it is within target. The manifest has a document-level `chunking` summary. Character-based limits are not token limits; no tokenizer-aware or semantic embedding optimisation is claimed yet.
+
 ## RAG chunk schema
 
 JSONL chunks include chunk_id, document_id, content, and metadata:
