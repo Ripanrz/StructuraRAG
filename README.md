@@ -162,9 +162,11 @@ Design notes:
 - chunk_id combines the document ID and a zero-padded sequence.
 - source_pages preserves page provenance.
 - heading_path repeats the active hierarchy so a chunk can be interpreted independently.
-- oversized detected tables are split by complete rows; a detected KOLOM: header is repeated in continuation chunks and table_parts records the continuation index;
-- image anchors are metadata only; image bytes, captions, OCR, and visual embeddings are not included in chunk content;
-- chunks are grouped by heading path and character budget; overlap is not added automatically.
+- oversized paragraphs are split at sentence/word boundaries without dropping words; tables are split only between complete rows, with KOLOM: headers repeated in continuation chunks;
+- source_pages retains all contributing pages, including tables that cross page boundaries; heading_path is repeated so chunks remain independently interpretable;
+- image anchors remain metadata rather than fabricated text; image bytes, captions, OCR, and visual embeddings are not included in chunk content;
+- content_chars, max_chars, and over_budget expose chunk-size diagnostics. A single indivisible table row, unbroken token, or unusually long heading path may exceed the target and is explicitly flagged;
+- chunks are grouped by heading path and block type; overlap is not added automatically.
 
 Use .chunks.jsonl as a text-and-metadata input for your own embedding and vector-index layer. Choose the embedding model and vector database separately.
 
