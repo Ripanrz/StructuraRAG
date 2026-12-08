@@ -1,7 +1,7 @@
 ---
 name: structurarag-pdf-to-rag
 description: Convert PDF files into reviewable DOCX, page-aware DSL, and structure-aware legal RAG JSONL chunks with StructuraRAG. Use when an agent needs PDF-to-DOCX conversion, source-order and table preservation, Pasal/Ayat-aware chunking, or provenance-rich JSONL for downstream retrieval.
-summary: Offline-first PDF preprocessing that produces reviewable DOCX and RAG-ready JSONL sidecars with deterministic validation.
+summary: Offline-first PDF preprocessing that produces reviewable DOCX, page-aware DSL, and v2 structure-aware legal chunks with source provenance and audit metadata.
 version: "1.0.0"
 tags:
   - pdf
@@ -20,12 +20,12 @@ keywords:
 use_cases:
   - Convert text-based PDF files into structured DOCX and DSL text.
   - Preserve page markers, extracted tables, and image anchors for downstream RAG preparation.
-  - Create deterministic heading-aware JSONL chunks and verify conversion artifacts.
+  - Create Pasal/Ayat-aware JSONL chunks with paragraph/table provenance and verify conversion artifacts.
 ---
 
 # StructuraRAG PDF to RAG
 
-Convert PDF input into a reviewable DOCX and accompanying machine-readable RAG artifacts. The default Rule-Based provider runs locally without an AI API key. The pipeline also writes a DSL text sidecar, deterministic JSONL chunks, and a manifest.
+Convert PDF input into a reviewable DOCX and accompanying machine-readable RAG artifacts. The default Rule-Based provider runs locally without an AI API key. The pipeline also writes a DSL text sidecar, structure-aware legal JSONL chunks v2, and a manifest with chunk-quality counters.
 
 Source repository: https://github.com/Ripanrz/StructuraRAG
 
@@ -178,7 +178,7 @@ Rule-Based mode needs no credentials. AI providers have separate data and authen
 
 Do not assume these providers are free. Confirm provider quotas and terms before sending documents. The --vision option applies only to the direct OpenAI adapter.
 
-## 5. Verify generated files
+## 6. Verify generated files
 
 Check the CLI exit code and the latest matching entry in batch-report.jsonl:
 
@@ -198,7 +198,7 @@ The verifier checks DOCX ZIP integrity and XML, required sidecars, contiguous pa
 
 Finally inspect the DOCX and the beginning, middle, and end of DSL/chunk output. For legal, regulatory, financial, or safety-critical documents, review all numbers, dates, negations, article references, table cells, and reading order before using the result as trusted knowledge.
 
-## 6. Troubleshooting
+## 7. Troubleshooting
 
 | Symptom | Action |
 |---|---|
@@ -212,7 +212,7 @@ Finally inspect the DOCX and the beginning, middle, and end of DSL/chunk output.
 | AI HTTP/model error | Verify base URL, endpoint protocol, model ID, credentials, provider permissions, quota, and network access. Never put credentials in a prompt, PDF, Git, or ZIP. |
 | Chunks missing | Check manifest and batch report for the same source. Re-run into a fresh output directory or use --overwrite only with approval. |
 
-## 7. Known limitations
+## 8. Known limitations
 
 - Input adapter: PDF only.
 - Rule-Based mode recognizes explicit title/numbering patterns; uncertain headings remain paragraphs.
@@ -224,7 +224,7 @@ Finally inspect the DOCX and the beginning, middle, and end of DSL/chunk output.
 - No embedding model, vector store, retriever, reranker, or end-to-end RAG application is included.
 - DOCX is a structured review representation, not a pixel-identical copy of the source PDF.
 
-## 8. Data handling and license
+## 9. Data handling and license
 
 - heuristic runs locally and does not send extracted text to an AI provider.
 - AI providers receive extracted content according to the configured endpoint. Obtain user approval and follow provider retention policies.
