@@ -156,9 +156,9 @@ class DocumentPreprocessingTests(unittest.TestCase):
 
     def test_image_anchor_before_table_is_preserved_in_table_chunk_metadata(self) -> None:
         dsl = (
-            "@PAGE 1\\n@h0 Document\\n@h1 Appendix\\n"
-            "@IMAGE [figure.png | appendix diagram]\\n"
-            "@TABLE_START\\nKOLOM: A | B\\n1 | 2\\n@TABLE_END"
+            "@PAGE 1\n@h0 Document\n@h1 Appendix\n"
+            "@IMAGE [figure.png | appendix diagram]\n"
+            "@TABLE_START\nKOLOM: A | B\n1 | 2\n@TABLE_END"
         )
         chunks = build_rag_chunks(dsl, "appendix.pdf", max_chars=350, document_id="appendix")
         table_chunk = next(
