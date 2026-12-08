@@ -7,7 +7,7 @@ Document-processing engines: **existing Python backends packaged as PyInstaller 
 
 The Tauri shell starts the current StructuraRAG application as a local sidecar and opens it in the main window.
 
-The user's supplied **App V1 - Portable - Update 6.exe** was inspected as a PyInstaller one-file executable for Python 3.11. The archive contains a separate Document Formatter backend and frontend, including:
+The user's supplied **StructuraRAG.exe** was inspected as a PyInstaller one-file executable for Python 3.11. The archive contains a separate Document Formatter backend and frontend, including:
 - paired DOCX + reference PDF processing;
 - native DOCX parsing and structure reconstruction;
 - source-order and layout-aware PDF parsing;
@@ -17,9 +17,9 @@ The user's supplied **App V1 - Portable - Update 6.exe** was inspected as a PyIn
 - DOCX, TXT, JSON, and project-bundle export;
 - project import and recovery.
 
-The original V1 executable exposes its own local server and accepts --port and --no-browser. When that executable is supplied to the desktop build, Tauri starts it on an ephemeral loopback port and opens a second **Document Formatter V1** window. This preserves the original V1 runtime and behavior instead of pretending compiled bytecode has been ported into StructuraRAG's Python source.
+The original formatter executable exposes its own local server and accepts --port and --no-browser. When that executable is supplied to the desktop build, Tauri starts it on an ephemeral loopback port and opens a second **StructuraRAG Formatter** window. This preserves the original V1 runtime and behavior instead of pretending compiled bytecode has been ported into StructuraRAG's Python source.
 
-**The V1 binary is optional at build time and is not stored in this Git repository.** The default GitHub Actions build contains the StructuraRAG window. To produce the combined two-window installer, provide the V1 executable to the local build script or place it at desktop/vendor/DocumentFormatterV1.exe and build with that path. Do not commit the 45 MB executable unless you intentionally choose a binary distribution mechanism.
+**The formatter binary is optional at build time and is not stored in this Git repository.** The default GitHub Actions build contains the StructuraRAG window. To produce the combined two-window installer, provide the V1 executable to the local build script or place it at desktop/vendor/StructuraRAG.exe and build with that path. Do not commit the 45 MB executable unless you intentionally choose a binary distribution mechanism.
 
 ## Build prerequisites (Windows)
 
@@ -53,10 +53,10 @@ The installer is the recommended artifact. Do not distribute only structurarag-d
 
 ## Build the combined two-window application
 
-Pass the supplied V1 executable's full path:
+Rename a copy of the existing formatter executable to `StructuraRAG.exe`, then pass its full path:
 
 ~~~powershell
-.\desktop\build-windows.ps1 -LegacyFormatterExe "C:\Path\To\App V1 - Portable - Update 6.exe"
+.\desktop\build-windows.ps1 -StructuraRAGExe "C:\Path\To\App V1 - Portable - Update 6.exe"
 ~~~
 
 The script adds the V1 EXE to the Tauri bundle at legacy/DocumentFormatterV1.exe. When the app starts:
@@ -88,7 +88,7 @@ Download from:
 
 - This is a Windows x64 build target, not a Rust rewrite of the Python document engines.
 - The Tauri UI uses the current StructuraRAG frontend; V1 remains a second window until its original source project is available for a unified UI.
-- V1 runs from the original PyInstaller executable. If it is not supplied to the build, only StructuraRAG is included.
+- The formatter runs from the original PyInstaller executable. If it is not supplied to the build, only StructuraRAG is included.
 - AI Lokal still requires a reachable Ollama/OpenAI-compatible endpoint; Rule-Based remains offline.
 - OCR still requires a separately packaged/tested Tesseract runtime; this configuration does not claim OCR is bundled.
 - Application code is MIT-licensed as shown in the repository. The supplied V1 executable and third-party dependencies retain their respective license terms.
@@ -101,5 +101,5 @@ Download from:
 | MSVC linker missing | Add the Visual Studio C++ Build Tools workload “Desktop development with C++”. |
 | PyMuPDF import missing | Re-run the build script; it installs the desktop requirements and includes PyMuPDF in the sidecar. |
 | Backend never starts | Check Windows Defender/endpoint protection logs and the Tauri application logs; loopback binding must be available. |
-| V1 window absent | Build with -LegacyFormatterExe and verify the file is a working copy of App V1. |
+| Formatter window absent | Build with -LegacyFormatterExe and verify the file is a working copy of the original formatter. |
 | WebView2 missing | Run the installer with internet access or install the Microsoft Edge WebView2 Runtime. |
