@@ -6,12 +6,11 @@ function equalSecret(actual: string, expected: string): boolean {
   return a.length === b.length && timingSafeEqual(a, b);
 }
 
-function privateBlobConfigured(): boolean {
+function privateBlobConfigured(request?: Request): boolean {
   const hasStaticToken = Boolean(process.env.BLOB_READ_WRITE_TOKEN);
-  const hasOidc = Boolean(
-    process.env.BLOB_STORE_ID && process.env.VERCEL_OIDC_TOKEN,
-  );
-  return hasStaticToken || hasOidc;
+  // Vercel injects the short-lived OIDC token on the incoming Function request.
+  const hasRuntimeOidc = Boolean(request?.headers.get("x-vercel-oidc-token"));
+  return hasStaticToken || hasRuntimeOidc;
 }
 
 function allowedHosts(): Set<string> {
