@@ -1,9 +1,10 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
-  "description": "Default capability for the StructuraRAG local desktop window.",
+  "description": "Local-only desktop windows. The backend sidecar is spawned by Rust, not by untrusted page scripts.",
   "windows": [
-    "main"
+    "main",
+    "formatter"
   ],
   "permissions": [
     "core:default",
@@ -12,7 +13,8 @@
       "allow": [
         {
           "name": "structurarag-backend",
-          "sidecar": true
+          "sidecar": true,
+          "args": true
         }
       ]
     }
