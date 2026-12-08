@@ -26,6 +26,7 @@ The original V1 executable exposes its own local server and accepts --port and -
 - Windows 10/11 x64
 - Python 3.12 x64
 - Rust stable + Cargo (MSVC target)
+- Node.js 22+ and npm (to install the prebuilt Tauri CLI)
 - Microsoft Visual C++ Build Tools (Desktop development with C++)
 - Microsoft Edge WebView2 Runtime
 - Internet access on first build to download Python/Rust dependencies and Tauri CLI
