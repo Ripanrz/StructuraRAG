@@ -187,14 +187,16 @@ def sha256_file(path: Path, chunk_size: int = 1024 * 1024) -> str:
 def build_rag_chunks(
     dsl: str, source_name: str, max_chars: int = 3500, document_id: str | None = None
 ) -> list[dict[str, Any]]:
-    """Create deterministic heading-aware chunks from validated DSL."""
+    """Build deterministic, hierarchy-aware chunks while preserving block boundaries and provenance."""
     if max_chars < 300:
         raise ValueError("--chunk-max-chars harus minimal 300.")
     document_id = (document_id or hashlib.sha256(source_name.encode("utf-8")).hexdigest())[:12]
+
     heading_path: dict[int, str] = {}
     blocks: list[dict[str, Any]] = []
     page_number = 1
     table_lines: list[str] | None = None
+    table_pages: list[int] = []
 
     for raw_line in dsl.splitlines():
         line = raw_line.strip()
@@ -203,6 +205,8 @@ def build_rag_chunks(
         page_match = re.fullmatch(r"@PAGE\s+(\d+)", line)
         if page_match:
             page_number = int(page_match.group(1))
+            if table_lines is not None and page_number not in table_pages:
+                table_pages.append(page_number)
             continue
         heading_match = re.match(r"^@h([0-5])\s+(.+)$", line)
         if heading_match:
@@ -212,142 +216,213 @@ def build_rag_chunks(
             continue
         if line == "@TABLE_START":
             table_lines = []
+            table_pages = [page_number]
             continue
         if line == "@TABLE_END":
             if table_lines:
                 blocks.append({
                     "content": "TABLE\n" + "\n".join(table_lines),
                     "type": "table", "page": page_number,
+                    "pages": list(dict.fromkeys(table_pages)),
                     "heading_path": dict(heading_path), "image_anchor": None,
                 })
             table_lines = None
+            table_pages = []
             continue
         if table_lines is not None:
             table_lines.append(line)
             continue
         image_match = re.match(r"^@IMAGE\s+\[([^|\]]+)(?:\|([^\]]*))?\]$", line)
         if image_match:
-            filename = image_match.group(1).strip()
-            details = (image_match.group(2) or "").strip()
             blocks.append({
-                "content": "",
-                "type": "image", "page": page_number,
+                "content": "", "type": "image", "page": page_number, "pages": [page_number],
                 "heading_path": dict(heading_path),
-                "image_anchor": {"filename": filename, "details": details},
+                "image_anchor": {
+                    "filename": image_match.group(1).strip(),
+                    "details": (image_match.group(2) or "").strip(),
+                },
             })
             continue
         if line.startswith("@"):
             continue
         blocks.append({
-            "content": line, "type": "paragraph", "page": page_number,
+            "content": line, "type": "paragraph", "page": page_number, "pages": [page_number],
             "heading_path": dict(heading_path), "image_anchor": None,
         })
 
-    # Split oversized tables by complete rows. Repeat the column header on
-    # continuation chunks so retrieval never receives orphaned cell values.
-    expanded_blocks: list[dict[str, Any]] = []
+    def heading_prefix(path: dict[int, str]) -> str:
+        return " > ".join(path[level] for level in sorted(path))
+
+    def available_body_chars(path: dict[int, str]) -> int:
+        prefix = heading_prefix(path)
+        prefix_cost = len(prefix) + 2 if prefix else 0
+        return max(1, max_chars - prefix_cost)
+
+    def split_text(text: str, budget: int) -> list[str]:
+        """Split text at sentence/word boundaries without dropping source words."""
+        words = text.split()
+        if not words:
+            return []
+        pieces: list[str] = []
+        current: list[str] = []
+        current_len = 0
+        for word in words:
+            if len(word) > budget:
+                if current:
+                    pieces.append(" ".join(current))
+                    current, current_len = [], 0
+                # A single unbroken token cannot be split without changing it.
+                pieces.append(word)
+                continue
+            extra = len(word) + (1 if current else 0)
+            if current and current_len + extra > budget:
+                candidate = " ".join(current)
+                # Prefer a sentence boundary near the end of the current piece.
+                boundary = max(
+                    (m.end() for m in re.finditer(r"[.!?;:](?:\s+|$)", candidate)),
+                    default=0,
+                )
+                if boundary >= budget // 2:
+                    head = candidate[:boundary].strip()
+                    tail = candidate[boundary:].strip()
+                    if head:
+                        pieces.append(head)
+                    current = tail.split() if tail else []
+                    current_len = len(" ".join(current))
+                else:
+                    pieces.append(candidate)
+                    current, current_len = [], 0
+                extra = len(word) + (1 if current else 0)
+            current.append(word)
+            current_len += extra
+        if current:
+            pieces.append(" ".join(current))
+        return pieces
+
+    # Keep table rows atomic. A row longer than the available budget is retained
+    # intact and explicitly flagged later instead of silently corrupting cells.
+    expanded: list[dict[str, Any]] = []
     for block in blocks:
-        if block["type"] != "table" or len(block["content"]) <= max_chars:
-            expanded_blocks.append(block)
+        path = block["heading_path"]
+        budget = available_body_chars(path)
+        if block["type"] == "paragraph" and len(block["content"]) > budget:
+            for piece in split_text(block["content"], budget):
+                expanded.append({**block, "content": piece, "split_from_oversized_paragraph": True})
             continue
-        table_lines = block["content"].splitlines()
-        header = table_lines[1] if len(table_lines) > 1 and table_lines[1].upper().startswith("KOLOM:") else None
-        rows = table_lines[2:] if header else table_lines[1:]
+        if block["type"] != "table" or len(block["content"]) <= budget:
+            expanded.append(block)
+            continue
+
+        lines = block["content"].splitlines()
+        header = lines[1] if len(lines) > 1 and lines[1].upper().startswith("KOLOM:") else None
+        rows = lines[2:] if header else lines[1:]
+        table_prefix = "TABLE\n" + ((header + "\n") if header else "")
         row_groups: list[list[str]] = []
         current_rows: list[str] = []
-        current_size = len("TABLE\n") + (len(header) + 1 if header else 0)
+        current_size = len(table_prefix)
         for row in rows:
-            if current_rows and current_size + len(row) + 1 > max_chars:
+            row_cost = len(row) + (1 if current_rows else 0)
+            if current_rows and current_size + row_cost > budget:
                 row_groups.append(current_rows)
                 current_rows = []
-                current_size = len("TABLE\n") + (len(header) + 1 if header else 0)
+                current_size = len(table_prefix)
+                row_cost = len(row)
             current_rows.append(row)
-            current_size += len(row) + 1
+            current_size += row_cost
         if current_rows:
             row_groups.append(current_rows)
+        total_parts = len(row_groups)
         for part_number, group_rows in enumerate(row_groups, start=1):
-            content = "TABLE\n" + ((header + "\n") if header else "") + "\n".join(group_rows)
-            expanded_blocks.append({
-                **block, "content": content, "table_part": part_number,
-                "table_parts": len(row_groups),
+            expanded.append({
+                **block,
+                "content": table_prefix + "\n".join(group_rows),
+                "table_part": part_number,
+                "table_parts": total_parts,
+                "oversized_table_row": any(len(row) + len(table_prefix) > budget for row in group_rows),
             })
-    blocks = expanded_blocks
+    blocks = expanded
 
     chunks: list[dict[str, Any]] = []
     current: list[dict[str, Any]] = []
-    current_chars = 0
     current_path: dict[int, str] | None = None
+    current_kind: str | None = None
 
     def emit() -> None:
-        nonlocal current, current_chars, current_path
+        nonlocal current, current_path, current_kind
         if not current:
             return
         path = current_path or {}
-        headings = [{"level": level, "text": text} for level, text in sorted(path.items())]
-        heading_prefix = " > ".join(item["text"] for item in headings)
-        body = "\n".join(
-            block["content"] for block in current
-            if block["content"] and block["type"] != "image"
-        )
-        # Image anchors are metadata, not textual retrieval content. A page
-        # containing only images must not create an empty/placeholder RAG chunk.
-        if not body:
-            current = []
-            current_chars = 0
-            return
-        content = (heading_prefix + "\n\n" if heading_prefix else "") + body
-        pages = sorted({block["page"] for block in current})
-        images = [block["image_anchor"] for block in current if block["image_anchor"]]
-        block_types = list(dict.fromkeys(block["type"] for block in current))
-        sequence = len(chunks) + 1
-        chunks.append({
-            "chunk_id": f"{document_id}-{sequence:05d}",
-            "document_id": document_id,
-            "content": content,
-            "metadata": {
-                "source_file": source_name, "source_pages": pages,
-                "heading_path": headings, "block_types": block_types,
-                "image_anchors": images, "sequence": sequence,
-                "table_parts": [
-                    {"part": block["table_part"], "total": block["table_parts"]}
-                    for block in current if block.get("table_part")
-                ],
-            },
-        })
+        headings = [{"level": level, "text": path[level]} for level in sorted(path)]
+        prefix = heading_prefix(path)
+        body_blocks = [block for block in current if block["content"] and block["type"] != "image"]
+        body = "\n".join(block["content"] for block in body_blocks)
+        if body:
+            content = (prefix + "\n\n" if prefix else "") + body
+            pages = sorted({
+                page for block in current
+                for page in block.get("pages", [block["page"]])
+            })
+            images = [block["image_anchor"] for block in current if block["image_anchor"]]
+            block_types = list(dict.fromkeys(block["type"] for block in current))
+            sequence = len(chunks) + 1
+            chunks.append({
+                "chunk_id": f"{document_id}-{sequence:05d}",
+                "document_id": document_id,
+                "content": content,
+                "metadata": {
+                    "source_file": source_name,
+                    "source_pages": pages,
+                    "heading_path": headings,
+                    "block_types": block_types,
+                    "image_anchors": images,
+                    "sequence": sequence,
+                    "content_chars": len(content),
+                    "max_chars": max_chars,
+                    "over_budget": len(content) > max_chars,
+                    "table_parts": [
+                        {"part": block["table_part"], "total": block["table_parts"]}
+                        for block in current if block.get("table_part")
+                    ],
+                    "oversized_table_rows": sum(
+                        1 for block in current if block.get("oversized_table_row")
+                    ),
+                    "split_paragraphs": sum(
+                        1 for block in current if block.get("split_from_oversized_paragraph")
+                    ),
+                },
+            })
         current = []
-        current_chars = 0
+        current_path = None
+        current_kind = None
 
     for block in blocks:
         path = block["heading_path"]
-        if current and path != current_path:
+        kind = block["type"]
+        # Tables are isolated from prose; paragraph chunks never merge across
+        # heading changes or across a table boundary.
+        if current and (path != current_path or kind != current_kind or kind == "table"):
             emit()
-        current_path = path
-        content = block["content"]
-        heading_prefix_chars = len(" > ".join(current_path.values())) + (2 if current_path else 0)
-        if len(content) > max_chars and block["type"] == "paragraph":
-            emit()
-            remaining = content
-            while len(remaining) > max_chars:
-                cut = remaining.rfind(" ", 0, max_chars + 1)
-                if cut < max_chars // 2:
-                    cut = max_chars
-                piece, remaining = remaining[:cut].strip(), remaining[cut:].strip()
-                current = [{**block, "content": piece}]
-                current_chars = len(piece)
-                emit()
-            if remaining:
-                current = [{**block, "content": remaining}]
-                current_chars = len(remaining)
-            continue
-        if current and current_chars + len(content) + 1 + heading_prefix_chars > max_chars:
-            emit()
+        if kind == "table":
             current_path = path
+            current_kind = kind
+            current.append(block)
+            emit()
+            continue
+
+        if current and kind != "image":
+            projected = (
+                len(heading_prefix(path)) + (2 if path else 0)
+                + sum(len(item["content"]) for item in current if item["content"])
+                + len(block["content"]) + len(current)
+            )
+            if projected > max_chars:
+                emit()
+        if not current:
+            current_path = path
+            current_kind = kind
         current.append(block)
-        if block["type"] != "image":
-            current_chars += len(content) + 1
     emit()
     return chunks
-
 
 def extract_page_events(page: fitz.Page, page_number: int, repeated: set[str], images_dir: Path,
                         use_ocr: bool = False) -> tuple[list[dict[str, Any]], dict[str, Path]]:
