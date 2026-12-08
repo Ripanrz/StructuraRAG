@@ -541,42 +541,37 @@ def _validate_private_input_path(pathname: Any) -> str:
 async def _download_private_blob(pathname: str, destination: Path) -> tuple[int, str]:
     """Stream one private input Blob to disk, verifying its size and PDF signature."""
     try:
-        from vercel.blob import AsyncBlobClient
+        from vercel import blob
     except ImportError as exc:
-        raise HTTPException(status_code=503, detail="SDK Python Vercel Blob belum terpasang.") from exc
-
-    client = AsyncBlobClient()
-    try:
-        result = await client.get(pathname, access="private")
-    except Exception as exc:
-        raise HTTPException(status_code=502, detail=f"Gagal mengambil input private Blob: {exc}") from exc
-
-    if result is None or result.status_code != 200 or result.stream is None:
-        raise HTTPException(status_code=404, detail="Input PDF tidak ditemukan pada private Blob.")
-    if result.blob.size is not None and result.blob.size > VERCEL_BLOB_MAX_UPLOAD_BYTES:
-        raise HTTPException(status_code=413, detail="PDF melewati batas private Blob 100 MiB.")
+        raise HTTPException(status_code=503, detail="SDK Python vercel-blob belum terpasang.") from exc
 
     total = 0
     digest = hashlib.sha256()
     header = bytearray()
     try:
-        with destination.open("wb") as target:
-            async for chunk in result.stream:
-                if not isinstance(chunk, (bytes, bytearray)):
-                    raise HTTPException(status_code=502, detail="Stream private Blob tidak valid.")
-                total += len(chunk)
-                if total > VERCEL_BLOB_MAX_UPLOAD_BYTES:
-                    raise HTTPException(status_code=413, detail="PDF melewati batas private Blob 100 MiB.")
-                if len(header) < 8:
-                    header.extend(chunk[: 8 - len(header)])
-                digest.update(chunk)
-                await asyncio.to_thread(target.write, chunk)
+        # stream_blob avoids buffering a 100 MiB source file in Python memory.
+        async with blob.stream_blob(pathname, access="private") as download:
+            expected_size = getattr(download.metadata, "size", None)
+            if expected_size is not None and expected_size > VERCEL_BLOB_MAX_UPLOAD_BYTES:
+                raise HTTPException(status_code=413, detail="PDF melewati batas private Blob 100 MiB.")
+
+            with destination.open("wb") as target:
+                async for chunk in download:
+                    if not isinstance(chunk, (bytes, bytearray)):
+                        raise HTTPException(status_code=502, detail="Stream private Blob tidak valid.")
+                    total += len(chunk)
+                    if total > VERCEL_BLOB_MAX_UPLOAD_BYTES:
+                        raise HTTPException(status_code=413, detail="PDF melewati batas private Blob 100 MiB.")
+                    if len(header) < 8:
+                        header.extend(chunk[: 8 - len(header)])
+                    digest.update(chunk)
+                    await asyncio.to_thread(target.write, chunk)
     except HTTPException:
         destination.unlink(missing_ok=True)
         raise
-    except OSError as exc:
+    except Exception as exc:
         destination.unlink(missing_ok=True)
-        raise HTTPException(status_code=500, detail="Gagal menulis PDF sementara dari Blob.") from exc
+        raise HTTPException(status_code=502, detail=f"Gagal mengunduh input private Blob: {exc}") from exc
 
     if total == 0 or not bytes(header).startswith(b"%PDF-"):
         destination.unlink(missing_ok=True)
@@ -586,19 +581,19 @@ async def _download_private_blob(pathname: str, destination: Path) -> tuple[int,
 
 async def _upload_private_blob(path: Path, pathname: str, content_type: str) -> None:
     try:
-        from vercel.blob import AsyncBlobClient
+        from vercel import blob
     except ImportError as exc:
-        raise HTTPException(status_code=503, detail="SDK Python Vercel Blob belum terpasang.") from exc
+        raise HTTPException(status_code=503, detail="SDK Python vercel-blob belum terpasang.") from exc
 
     try:
         payload = await asyncio.to_thread(path.read_bytes)
-        await AsyncBlobClient().put(
+        await blob.put_blob(
             pathname,
             payload,
             access="private",
             content_type=content_type,
             add_random_suffix=False,
-            multipart=len(payload) >= 100 * 1024 * 1024,
+            multipart=len(payload) > 100 * 1024 * 1024,
         )
         del payload
     except Exception as exc:
@@ -608,8 +603,8 @@ async def _upload_private_blob(path: Path, pathname: str, content_type: str) -> 
 async def _delete_private_blob(pathname: str) -> None:
     """Best-effort source cleanup after a successful output upload."""
     try:
-        from vercel.blob import AsyncBlobClient
-        await AsyncBlobClient().delete(pathname)
+        from vercel import blob
+        await blob.delete_blob(pathname)
     except Exception:
         # A cleanup error must not invalidate an already-created output artifact.
         pass
