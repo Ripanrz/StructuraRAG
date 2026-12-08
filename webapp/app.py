@@ -591,6 +591,16 @@ async def _download_private_blob(pathname: str, destination: Path) -> tuple[int,
     return total, digest.hexdigest()
 
 
+async def _file_byte_chunks(path: Path, chunk_size: int = 8 * 1024 * 1024):
+    """Yield bounded chunks without loading a generated artifact into memory."""
+    with path.open("rb") as source:
+        while True:
+            chunk = await asyncio.to_thread(source.read, chunk_size)
+            if not chunk:
+                break
+            yield chunk
+
+
 async def _upload_private_blob(path: Path, pathname: str, content_type: str) -> None:
     try:
         from vercel import blob
@@ -598,19 +608,26 @@ async def _upload_private_blob(path: Path, pathname: str, content_type: str) -> 
         raise HTTPException(status_code=503, detail="SDK Python vercel-blob belum terpasang.") from exc
 
     try:
-        payload = await asyncio.to_thread(path.read_bytes)
-        await blob.put_blob(
-            pathname,
-            payload,
-            access="private",
-            content_type=content_type,
-            add_random_suffix=False,
-            multipart=len(payload) > 100 * 1024 * 1024,
-        )
-        del payload
+        size = path.stat().st_size
+        if size <= 50 * 1024 * 1024:
+            await blob.put_blob(
+                pathname,
+                _file_byte_chunks(path),
+                access="private",
+                content_type=content_type,
+                content_length=size,
+            )
+        else:
+            # Multipart avoids reading the entire output artifact into RAM.
+            async with blob.multipart_upload_blob(
+                pathname,
+                access="private",
+                content_type=content_type,
+            ) as upload:
+                async for chunk in _file_byte_chunks(path, 8 * 1024 * 1024):
+                    await upload.upload_part(chunk)
     except Exception as exc:
         raise HTTPException(status_code=502, detail=f"Gagal menyimpan artefak ke private Blob: {exc}") from exc
-
 
 async def _delete_private_blob(pathname: str) -> None:
     """Best-effort source cleanup after a successful output upload."""
