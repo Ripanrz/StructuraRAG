@@ -74,6 +74,9 @@ jobs:
       - name: Run regression tests
         run: python -m unittest discover -s tests -v
 
+      - name: Generate Windows application icon
+        run: python tools/build_desktop_icon.py
+
       - name: Build Windows backend sidecar
         run: python tools/build_desktop_sidecar.py
 
