@@ -395,6 +395,25 @@ def build_rag_chunks(
         current_path = None
         current_kind = None
 
+    def attach_image_to_previous_chunk(block: dict[str, Any]) -> bool:
+        """Attach a trailing image anchor to the immediately preceding same-section chunk."""
+        if not chunks:
+            return False
+        path = block["heading_path"]
+        headings = [{"level": level, "text": path[level]} for level in sorted(path)]
+        metadata = chunks[-1]["metadata"]
+        if metadata["heading_path"] != headings:
+            return False
+        anchor = block["image_anchor"]
+        if anchor:
+            metadata["image_anchors"].append(anchor)
+        metadata["source_pages"] = sorted(
+            set(metadata["source_pages"]) | set(block.get("pages", [block["page"]]))
+        )
+        if "image" not in metadata["block_types"]:
+            metadata["block_types"].append("image")
+        return True
+
     pending_images: list[dict[str, Any]] = []
     for block in blocks:
         path = block["heading_path"]
@@ -402,30 +421,37 @@ def build_rag_chunks(
         if kind == "image":
             if current and path == current_path:
                 current.append(block)
+            elif not current and attach_image_to_previous_chunk(block):
+                pass
             else:
                 pending_images.append(block)
             continue
 
         if current and path != current_path:
             emit()
-        if pending_images:
+        matching_images = [item for item in pending_images if item["heading_path"] == path]
+        pending_images = [item for item in pending_images if item["heading_path"] != path]
+        if matching_images:
             if not current:
                 current_path = path
                 current_kind = kind
-            current.extend(pending_images)
-            pending_images = []
+            current.extend(matching_images)
 
         # Tables are isolated from prose; paragraph chunks never merge across
-        # heading changes or across a table boundary.
-        if current and (path != current_path or kind != current_kind or kind == "table"):
-            emit()
+        # heading changes or across a table boundary. Image-only pending blocks
+        # may accompany the table so their anchors are not silently discarded.
         if kind == "table":
-            current_path = path
-            current_kind = kind
+            if current and any(item["type"] != "image" for item in current):
+                emit()
+            if not current:
+                current_path = path
+                current_kind = kind
             current.append(block)
             emit()
             continue
 
+        if current and (path != current_path or kind != current_kind):
+            emit()
         if current:
             projected = (
                 len(heading_prefix(path)) + (2 if path else 0)
