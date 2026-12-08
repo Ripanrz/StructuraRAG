@@ -293,13 +293,13 @@ Build on Windows:
 .\desktop\build-windows.ps1
 ~~~
 
-To include the supplied Document Formatter V1 application as a second desktop window, provide its original EXE:
+To include the supplied formatter as a second desktop window, pass a copy renamed to StructuraRAG.exe:
 
 ~~~powershell
-.\desktop\build-windows.ps1 -LegacyFormatterExe "C:\Path\To\StructuraRAG.exe"
+.\desktop\build-windows.ps1 -StructuraRAGExe "C:\Path\To\StructuraRAG.exe"
 ~~~
 
-The V1 executable is intentionally not committed to the repository. The default GitHub Actions workflow builds the StructuraRAG-only installer and uploads a downloadable NSIS EXE artifact. See [desktop build and integration notes](desktop/README.md).
+The optional formatter binary is not committed to the repository. The default GitHub Actions workflow builds the StructuraRAG-only installer and uploads a downloadable NSIS EXE artifact. See [desktop build and integration notes](desktop/README.md).
 
 ## License
 
