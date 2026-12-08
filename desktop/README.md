@@ -43,10 +43,11 @@ Open PowerShell at the repository root:
 
 The script:
 1. installs Python desktop dependencies;
-2. bundles the FastAPI app, PyMuPDF converter, DOCX writer, static UI, and extraction rules into structurarag-backend.exe;
-3. installs Tauri CLI if missing;
-4. builds the Tauri Rust application;
-5. creates an NSIS setup executable in src-tauri\target\release\bundle\nsis\.
+2. generates the Windows icon at src-tauri/icons/icon.ico using only the Python standard library;
+3. bundles the FastAPI app, PyMuPDF converter, DOCX writer, static UI, and extraction rules into structurarag-backend.exe;
+4. installs Tauri CLI if missing;
+5. builds the Tauri Rust application;
+6. creates an NSIS setup executable in src-tauri\target\release\bundle\nsis\.
 
 The installer is the recommended artifact. Do not distribute only structurarag-desktop.exe: the application also needs its bundled backend sidecar and other installer resources.
 
