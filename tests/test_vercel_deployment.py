@@ -41,6 +41,7 @@ class VercelDeploymentContractTests(unittest.TestCase):
         self.assertIsInstance(excludes, str)
         self.assertIn("Tools_Formatting/**", includes)
         self.assertIn("webapp/static/**", includes)
+        self.assertEqual(config["buildCommand"], "npm run build:vercel")
         self.assertIn("tests/**", excludes)
         self.assertIn("docs/**", excludes)
 
@@ -61,8 +62,62 @@ class VercelDeploymentContractTests(unittest.TestCase):
             for line in active_lines
         }
         self.assertTrue(
-            {"fastapi", "python-multipart", "pymupdf", "python-docx"}.issubset(packages)
+            {"fastapi", "python-multipart", "pymupdf", "python-docx", "vercel-blob"}.issubset(packages)
         )
+
+    def test_private_blob_upload_is_capped_at_100_mib_and_health_reports_cap(self) -> None:
+        self.assertEqual(app_module.VERCEL_BLOB_MAX_UPLOAD_BYTES, 100 * 1024 * 1024)
+        with patch.object(app_module, "IS_VERCEL", True):
+            with patch.dict(
+                os.environ,
+                {
+                    "BLOB_READ_WRITE_TOKEN": "configured-for-test",
+                    "STRUCTURARAG_ACCESS_PASSWORD": "test-password",
+                },
+                clear=False,
+            ):
+                health = app_module.health()
+        self.assertTrue(health["blob_upload_available"])
+        self.assertEqual(health["max_upload_bytes"], 100 * 1024 * 1024)
+
+    def test_blob_input_path_requires_pdf_prefix_and_rejects_traversal(self) -> None:
+        self.assertEqual(
+            app_module._validate_private_input_path("structurarag-input/session/source.pdf"),
+            "structurarag-input/session/source.pdf",
+        )
+        for pathname in [
+            "../structurarag-input/source.pdf",
+            "structurarag-output/source.pdf",
+            "structurarag-input/../source.pdf",
+            "structurarag-input/source.docx",
+            "structurarag-input\\\\source.pdf",
+        ]:
+            with self.subTest(pathname=pathname):
+                with self.assertRaises(Exception):
+                    app_module._validate_private_input_path(pathname)
+
+    def test_vercel_blob_node_routes_are_private_and_size_limited(self) -> None:
+        upload_route = (ROOT / "api" / "structurarag-blob-upload.ts").read_text(encoding="utf-8")
+        download_route = (ROOT / "api" / "structurarag-blob-download.ts").read_text(encoding="utf-8")
+        security = (ROOT / "api" / "_shared" / "security.ts").read_text(encoding="utf-8")
+        self.assertIn("100 * 1024 * 1024", upload_route)
+        self.assertIn('allowedContentTypes: ["application/pdf"', upload_route)
+        self.assertIn('access: "private"', (ROOT / "webapp" / "static" / "blob-upload-client.ts").read_text(encoding="utf-8"))
+        self.assertIn("requireBlobAccess", upload_route)
+        self.assertIn("requireBlobAccess", download_route)
+        self.assertIn("timingSafeEqual", security)
+        self.assertIn('operations: ["get"]', download_route)
+        self.assertIn("validUntil", download_route)
+
+    def test_browser_blob_upload_path_and_fallback_are_both_present(self) -> None:
+        html = (ROOT / "webapp" / "static" / "index.html").read_text(encoding="utf-8")
+        self.assertIn("StructuraRAGBlobUpload.uploadPdf", html)
+        self.assertIn("/api/convert-blob", html)
+        self.assertIn("/api/convert", html)
+        self.assertIn("blob_upload_available", (ROOT / "webapp" / "app.py").read_text(encoding="utf-8"))
+        package = json.loads((ROOT / "package.json").read_text(encoding="utf-8"))
+        self.assertIn("@vercel/blob", package["dependencies"])
+        self.assertIn("build:vercel", package["scripts"])
 
     def test_vercel_host_allowlist_includes_production_and_custom_domains(self) -> None:
         with patch.dict(
