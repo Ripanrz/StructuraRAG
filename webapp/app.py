@@ -433,10 +433,14 @@ def health() -> dict[str, Any]:
         },
         "max_upload_bytes": (
             VERCEL_BLOB_MAX_UPLOAD_BYTES
-            if IS_VERCEL and os.getenv("BLOB_READ_WRITE_TOKEN")
+            if IS_VERCEL and os.getenv("BLOB_READ_WRITE_TOKEN") and os.getenv("STRUCTURARAG_ACCESS_PASSWORD")
             else VERCEL_MAX_UPLOAD_BYTES if IS_VERCEL else MAX_UPLOAD_BYTES
         ),
-        "blob_upload_available": bool(IS_VERCEL and os.getenv("BLOB_READ_WRITE_TOKEN")),
+        "blob_upload_available": bool(
+            IS_VERCEL
+            and os.getenv("BLOB_READ_WRITE_TOKEN")
+            and os.getenv("STRUCTURARAG_ACCESS_PASSWORD")
+        ),
         "blob_max_upload_bytes": VERCEL_BLOB_MAX_UPLOAD_BYTES if IS_VERCEL else 0,
         "access_protected": bool(os.getenv("STRUCTURARAG_ACCESS_PASSWORD")) if IS_VERCEL else True,
     }
