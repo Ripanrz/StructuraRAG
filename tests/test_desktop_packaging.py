@@ -89,9 +89,9 @@ class DesktopPackagingTests(unittest.TestCase):
         self.assertIn("npm install --global @tauri-apps/cli@2", script)
         workflow = (ROOT / ".github" / "workflows" / "windows-desktop.yml").read_text(encoding="utf-8")
         self.assertIn("runs-on: windows-latest", workflow)
-        self.assertIn("actions/setup-node@v4", workflow)
+        self.assertIn("actions/setup-node@v7", workflow)
         self.assertIn("npm install --global @tauri-apps/cli@2", workflow)
-        self.assertIn("actions/upload-artifact@v4", workflow)
+        self.assertIn("actions/upload-artifact@v6", workflow)
         self.assertIn("bundle/nsis/*.exe", workflow)
 
     def test_private_formatter_executable_is_not_committed_by_default(self) -> None:
