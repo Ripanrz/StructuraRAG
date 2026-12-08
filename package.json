@@ -1,0 +1,16 @@
+{
+  "name": "structurarag-web-assets",
+  "private": true,
+  "version": "1.0.0",
+  "scripts": {
+    "build:vercel": "node scripts/build-vercel-client.mjs"
+  },
+  "dependencies": {
+    "@vercel/blob": "^2.4.0"
+  },
+  "devDependencies": {
+    "esbuild": "^0.27.0",
+    "typescript": "^5.9.3",
+    "@types/node": "^22.19.0"
+  }
+}
