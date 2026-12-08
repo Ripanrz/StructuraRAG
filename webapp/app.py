@@ -57,6 +57,12 @@ VERCEL_BLOB_MAX_UPLOAD_BYTES = min(
 VERCEL_CONVERT_TIMEOUT = min(int(os.getenv("STRUCTURARAG_VERCEL_CONVERT_TIMEOUT", "240")), 270)
 IS_VERCEL = os.getenv("VERCEL") == "1"
 
+
+def _private_blob_configured() -> bool:
+    has_token = bool(os.getenv("BLOB_READ_WRITE_TOKEN"))
+    has_oidc = bool(os.getenv("BLOB_STORE_ID") and os.getenv("VERCEL_OIDC_TOKEN"))
+    return has_token or has_oidc
+
 def _converter_failure_detail(
     *,
     returncode: int,
@@ -453,12 +459,12 @@ def health() -> dict[str, Any]:
         },
         "max_upload_bytes": (
             VERCEL_BLOB_MAX_UPLOAD_BYTES
-            if IS_VERCEL and os.getenv("BLOB_READ_WRITE_TOKEN") and os.getenv("STRUCTURARAG_ACCESS_PASSWORD")
+            if IS_VERCEL and _private_blob_configured() and os.getenv("STRUCTURARAG_ACCESS_PASSWORD")
             else VERCEL_MAX_UPLOAD_BYTES if IS_VERCEL else MAX_UPLOAD_BYTES
         ),
         "blob_upload_available": bool(
             IS_VERCEL
-            and os.getenv("BLOB_READ_WRITE_TOKEN")
+            and _private_blob_configured()
             and os.getenv("STRUCTURARAG_ACCESS_PASSWORD")
         ),
         "blob_max_upload_bytes": VERCEL_BLOB_MAX_UPLOAD_BYTES if IS_VERCEL else 0,
@@ -615,7 +621,7 @@ async def convert_private_blob(request: Request) -> JSONResponse:
     """Convert a PDF uploaded directly to Private Vercel Blob."""
     if not IS_VERCEL:
         raise HTTPException(status_code=404, detail="Endpoint ini hanya digunakan pada deployment Vercel.")
-    if not os.getenv("BLOB_READ_WRITE_TOKEN"):
+    if not _private_blob_configured():
         raise HTTPException(status_code=503, detail="Hubungkan Private Vercel Blob ke project terlebih dahulu.")
     if not os.getenv("STRUCTURARAG_ACCESS_PASSWORD"):
         raise HTTPException(status_code=503, detail="Atur STRUCTURARAG_ACCESS_PASSWORD sebelum memakai upload Blob.")
