@@ -154,7 +154,7 @@ class DocumentPreprocessingTests(unittest.TestCase):
         first = "Ketentuan pertama mengatur kewajiban pihak yang bersangkutan secara rinci."
         second = "Ketentuan kedua mengatur pengecualian dengan syarat yang harus dipenuhi."
         third = "Ketentuan ketiga menjelaskan tata cara pelaksanaan dan pengawasan."
-        dsl = "@PAGE 1\n@h0 Dokumen\n@h1 BAB I\nPasal 7\n" + " ".join([first, second, third] * 5)
+        dsl = "@PAGE 1\n@h0 Dokumen\n@h1 BAB I\nPasal 7\n\n" + " ".join([first, second, third] * 5)
         chunks = build_rag_chunks(dsl, "large-paragraph.pdf", max_chars=350, document_id="paragraph")
         self.assertGreater(len(chunks), 1)
         parts = [
