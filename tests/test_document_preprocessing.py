@@ -154,6 +154,23 @@ class DocumentPreprocessingTests(unittest.TestCase):
         self.assertTrue(all(chunk["metadata"]["content_chars"] == len(chunk["content"]) for chunk in chunks))
         self.assertTrue(all(chunk["metadata"]["max_chars"] == 300 for chunk in chunks))
 
+    def test_image_anchor_before_table_is_preserved_in_table_chunk_metadata(self) -> None:
+        dsl = (
+            "@PAGE 1\\n@h0 Document\\n@h1 Appendix\\n"
+            "@IMAGE [figure.png | appendix diagram]\\n"
+            "@TABLE_START\\nKOLOM: A | B\\n1 | 2\\n@TABLE_END"
+        )
+        chunks = build_rag_chunks(dsl, "appendix.pdf", max_chars=350, document_id="appendix")
+        table_chunk = next(
+            chunk for chunk in chunks if "table" in chunk["metadata"]["block_types"]
+        )
+        self.assertEqual(
+            table_chunk["metadata"]["image_anchors"],
+            [{"filename": "figure.png", "details": "appendix diagram"}],
+        )
+        self.assertIn("image", table_chunk["metadata"]["block_types"])
+        self.assertNotIn("figure.png", table_chunk["content"])
+
     def test_oversized_table_chunks_repeat_column_header_and_record_parts(self) -> None:
         rows = "\n".join(f"{number} | Entry {number} with enough description" for number in range(1, 31))
         dsl = (
