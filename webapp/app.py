@@ -253,6 +253,15 @@ def _safe_filename(name: str) -> str:
     return cleaned[:180]
 
 
+def _converter_command_prefix() -> list[str]:
+    """Return the command prefix for the normal CLI or a frozen desktop sidecar."""
+    if getattr(sys, "frozen", False) and os.getenv("STRUCTURARAG_DESKTOP_RUNTIME") == "1":
+        # The PyInstaller sidecar can re-enter itself in worker mode. This avoids
+        # shipping a second Python interpreter/converter executable.
+        return [sys.executable, "--worker"]
+    return [sys.executable, str(CONVERTER)]
+
+
 def _build_rag_artifact_bundle(output_dir: Path, docx_name: str) -> bytes:
     """Bundle one conversion's DOCX and RAG sidecars without unrelated job files."""
     if Path(docx_name).name != docx_name or not docx_name.lower().endswith(".docx"):
@@ -302,12 +311,17 @@ def _run_job(job_id: str) -> None:
     provider = row["provider"] if row["provider"] in {"heuristic", "local", "codex", "openai"} else "heuristic"
     provider_label = {"heuristic": "Rule-Based", "local": "AI Lokal", "codex": "Codex AI", "openai": "OpenAI API"}[provider]
     _set_job(job_id, status="running", message=f"Mengekstrak PDF dan menyusun struktur RAG dengan mode {provider_label}…")
-    if not CONVERTER.is_file():
+    desktop_frozen = (
+        getattr(sys, "frozen", False)
+        and os.getenv("STRUCTURARAG_DESKTOP_RUNTIME") == "1"
+    )
+    if not desktop_frozen and not CONVERTER.is_file():
         _set_job(job_id, status="failed", message="Skrip konverter tidak ditemukan.")
         return
 
     command = [
-        sys.executable, str(CONVERTER), "--provider", provider,
+        *_converter_command_prefix(),
+        "--provider", provider,
         "--input-dir", str(source_dir), "--output-dir", str(output_dir),
         "--limit", "1", "--pages-per-call", os.getenv(
             "STRUCTURARAG_PAGES_PER_CALL", os.getenv("KMS_PAGES_PER_CALL", "2")
