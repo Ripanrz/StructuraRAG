@@ -206,7 +206,7 @@ fn main() {
             // attachment is not stored in this Git repository. When supplied
             // at build time, the original application remains intact and runs
             // as its own local document-formatting window.
-            if let Some(formatter_exe) = resolve_formatter(app) {
+            if let Some(formatter_exe) = resolve_formatter_executable(app) {
                 match allocate_loopback_port()
                     .and_then(|port| {
                         let child = spawn_formatter(&formatter_exe, port)?;
