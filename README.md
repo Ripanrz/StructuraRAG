@@ -247,11 +247,9 @@ GitHub Actions runs these tests on pushes and pull requests to main.
 
 ## Web application and Vercel
 
-The local FastAPI app maintains a SQLite-backed job queue and job history. Completed local jobs can download DOCX and a RAG Bundle ZIP. Vercel uses stateless synchronous Functions. Small PDFs retain the 4 MiB direct Function path; when a Private Vercel Blob store, BLOB_READ_WRITE_TOKEN, and STRUCTURARAG_ACCESS_PASSWORD are configured, the browser can upload PDFs directly to private Blob storage up to 100 MiB. The Python Function streams the input, converts it, writes the output to private Blob storage, and returns a five-minute signed download URL.
+The local FastAPI app maintains a SQLite-backed job queue and job history. Completed local jobs can download DOCX and a RAG Bundle ZIP. Vercel uses stateless synchronous Functions and sends PDF uploads directly through the Python Function. The application deliberately caps uploaded PDFs at 4 MiB, below Vercel's standard 4.5 MB Function request-body limit. Returned DOCX and RAG Bundle responses are also kept below the Function response-body limit.
 
-Vercel processing remains synchronous and subject to Function duration and memory limits. The 100 MiB upload cap does not guarantee that every large or scanned PDF can be converted in one Function invocation. See docs/VERCEL_DEPLOYMENT.md for setup, security, and storage details.
-
-Use an external worker and durable queue for large page counts, OCR-heavy jobs, or batch processing.
+This repository does not use Vercel Blob or another object-storage integration in its Vercel deployment. Larger PDFs, scanned documents, or batch processing need a separate worker and external storage architecture; that is not part of the current Vercel deployment. See docs/VERCEL_DEPLOYMENT.md for deployment limits and configuration.
 
 ## Limitations and fidelity
 
