@@ -618,6 +618,40 @@ def build_rag_chunks(
     emit()
     return chunks
 
+def summarize_rag_chunks(chunks: list[dict[str, Any]], target_chars: int) -> dict[str, Any]:
+    """Summarize structural chunk quality signals for the document manifest."""
+    sizes = [int(chunk.get("metadata", {}).get("char_count", len(chunk.get("content", "")))) for chunk in chunks]
+    pages = sorted({
+        int(page)
+        for chunk in chunks
+        for page in chunk.get("metadata", {}).get("source_pages", [])
+    })
+    paragraph_parts = sum(
+        len(chunk.get("metadata", {}).get("paragraph_parts", []))
+        for chunk in chunks
+    )
+    table_parts = sum(
+        len(chunk.get("metadata", {}).get("table_parts", []))
+        for chunk in chunks
+    )
+    oversized_atomic = sum(
+        len(chunk.get("metadata", {}).get("oversized_atomic_units", []))
+        for chunk in chunks
+    )
+    return {
+        "strategy": "structure-aware-legal-v2",
+        "target_chars": target_chars,
+        "chunk_count": len(chunks),
+        "average_chars": round(sum(sizes) / len(sizes), 2) if sizes else 0,
+        "max_chars_actual": max(sizes, default=0),
+        "chunks_over_target": sum(size > target_chars for size in sizes),
+        "paragraph_split_parts": paragraph_parts,
+        "table_parts": table_parts,
+        "oversized_atomic_units": oversized_atomic,
+        "pages_covered": pages,
+    }
+
+
 def extract_page_events(page: fitz.Page, page_number: int, repeated: set[str], images_dir: Path,
                         use_ocr: bool = False) -> tuple[list[dict[str, Any]], dict[str, Path]]:
     events: list[dict[str, Any]] = []
@@ -1206,6 +1240,7 @@ def convert_one(pdf_path: Path, output_path: Path, args: argparse.Namespace, run
             chunk_file.write(json.dumps(chunk, ensure_ascii=False) + "\n")
 
     manifest_path = output_path.with_suffix(".manifest.json")
+    chunking_summary = summarize_rag_chunks(chunks, args.chunk_max_chars)
     manifest_path.write_text(json.dumps({
         "source": pdf_path.name,
         "source_sha256": source_hash,
@@ -1216,6 +1251,7 @@ def convert_one(pdf_path: Path, output_path: Path, args: argparse.Namespace, run
         "images": list(images),
         "chunk_count": len(chunks),
         "chunk_max_chars": args.chunk_max_chars,
+        "chunking": chunking_summary,
         "provider": args.provider,
         "warnings": warnings,
     }, ensure_ascii=False, indent=2), encoding="utf-8")
