@@ -1,6 +1,6 @@
 param(
     [Parameter(Mandatory = $false)]
-    [string]$LegacyFormatterExe
+    [string]$StructuraRAGExe
 )
 
 $ErrorActionPreference = "Stop"
@@ -37,29 +37,29 @@ try {
     & python tools/build_desktop_sidecar.py
     if ($LASTEXITCODE -ne 0) { throw "Gagal membangun backend sidecar." }
 
-    $legacyConfigPath = Join-Path $tauriRoot "tauri.legacy.conf.json"
+    $legacyConfigPath = Join-Path $tauriRoot "tauri.formatter.conf.json"
     $legacyResourceDir = Join-Path $tauriRoot "resources"
-    if ($LegacyFormatterExe) {
-        $legacySource = (Resolve-Path -LiteralPath $LegacyFormatterExe).Path
+    if ($StructuraRAGExe) {
+        $legacySource = (Resolve-Path -LiteralPath $StructuraRAGExe).Path
         if (-not (Test-Path -LiteralPath $legacySource -PathType Leaf)) {
-            throw "File Document Formatter V1 tidak ditemukan: $LegacyFormatterExe"
+            throw "File StructuraRAG Formatter tidak ditemukan: $StructuraRAGExe"
         }
         New-Item -ItemType Directory -Force -Path $legacyResourceDir | Out-Null
-        Copy-Item -LiteralPath $legacySource -Destination (Join-Path $legacyResourceDir "DocumentFormatterV1.exe") -Force
+        Copy-Item -LiteralPath $legacySource -Destination (Join-Path $legacyResourceDir "StructuraRAG.exe") -Force
         $legacyConfig = @{
             bundle = @{
                 resources = @{
-                    "resources/DocumentFormatterV1.exe" = "legacy/DocumentFormatterV1.exe"
+                    "resources/StructuraRAG.exe" = "legacy/StructuraRAG.exe"
                 }
             }
         } | ConvertTo-Json -Depth 10
         Set-Content -LiteralPath $legacyConfigPath -Value $legacyConfig -Encoding utf8
-        Write-Host "Document Formatter V1 akan dibundel sebagai jendela kedua."
+        Write-Host "StructuraRAG Formatter akan dibundel sebagai jendela kedua."
     }
     else {
         Remove-Item -LiteralPath $legacyConfigPath -Force -ErrorAction SilentlyContinue
-        Remove-Item -LiteralPath (Join-Path $legacyResourceDir "DocumentFormatterV1.exe") -Force -ErrorAction SilentlyContinue
-        Write-Host "Build StructuraRAG saja. Tambahkan -LegacyFormatterExe untuk menggabungkan Document Formatter V1."
+        Remove-Item -LiteralPath (Join-Path $legacyResourceDir "StructuraRAG.exe") -Force -ErrorAction SilentlyContinue
+        Write-Host "Build StructuraRAG saja. Tambahkan -StructuraRAGExe untuk menggabungkan StructuraRAG Formatter."
     }
 
     if (-not (Get-Command "tauri" -ErrorAction SilentlyContinue)) {
@@ -69,8 +69,8 @@ try {
 
     Push-Location $tauriRoot
     try {
-        if ($LegacyFormatterExe) {
-            & tauri build --config tauri.legacy.conf.json
+        if ($StructuraRAGExe) {
+            & tauri build --config tauri.formatter.conf.json
         }
         else {
             & tauri build
