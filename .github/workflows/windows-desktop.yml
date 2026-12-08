@@ -14,6 +14,7 @@ on:
       - "tools/build_desktop_icon.py"
       - "webapp/**"
       - "Tools_Formatting/**"
+      - "tests/test_desktop_packaging.py"
       - "requirements.txt"
       - ".github/workflows/windows-desktop.yml"
   pull_request:
@@ -28,6 +29,7 @@ on:
       - "tools/build_desktop_icon.py"
       - "webapp/**"
       - "Tools_Formatting/**"
+      - "tests/test_desktop_packaging.py"
       - "requirements.txt"
       - ".github/workflows/windows-desktop.yml"
   workflow_dispatch:
