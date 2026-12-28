@@ -1178,6 +1178,9 @@ def convert_one(pdf_path: Path, output_path: Path, args: argparse.Namespace, run
                 images.update(extracted)
                 if any(event.get("_ocr_provider") == "unlimited-ocr-2" for event in events):
                     warnings.append(f"Page {page_number}: transcribed with Unlimited-OCR-2 (visual OCR path).")
+                for event in events:
+                    if event.get("_ocr_warning"):
+                        warnings.append(f"Page {page_number}: Unlimited-OCR failed; native extraction retained ({event['_ocr_warning']}).")
                 if not any(event["kind"] in {"text", "table"} for event in events):
                     warnings.append(
                         f"Page {page_number} has no extractable text/table; scanned source may need OCR."
