@@ -662,6 +662,7 @@ def extract_page_events(page: fitz.Page, page_number: int, repeated: set[str], i
     native_text = page.get_text().strip()
     native_needs_ocr, quality_reasons = page_quality_needs_ocr(native_text)
     run_tesseract = use_ocr and ocr_mode == "tesseract" and (len(native_text) < 40)
+    run_unlimited = use_ocr and ocr_mode == "unlimited" and native_needs_ocr
     if run_tesseract:
         try:
             textpage = page.get_textpage_ocr(language="ind+eng", dpi=300, full=True)
@@ -754,7 +755,7 @@ def extract_page_events(page: fitz.Page, page_number: int, repeated: set[str], i
     if native_needs_ocr:
         for event in events:
             event.setdefault("_quality_reasons", quality_reasons)
-    if use_ocr and ocr_mode == "unlimited" and native_needs_ocr:
+    if run_unlimited:
         rendered = page.get_pixmap(matrix=fitz.Matrix(300 / 72, 300 / 72), alpha=False)
         try:
             ocr_text = parse_page_image(
