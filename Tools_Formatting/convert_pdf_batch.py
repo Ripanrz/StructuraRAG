@@ -21,6 +21,7 @@ import sys
 import tempfile
 import urllib.error
 import urllib.request
+from Tools_Formatting.unlimited_ocr import parse_page_image, page_quality_needs_ocr
 from collections import Counter
 from pathlib import Path
 from typing import Any
@@ -637,7 +638,8 @@ def build_rag_chunks(
     return chunks
 
 def extract_page_events(page: fitz.Page, page_number: int, repeated: set[str], images_dir: Path,
-                        use_ocr: bool = False) -> tuple[list[dict[str, Any]], dict[str, Path]]:
+                        use_ocr: bool = False, ocr_mode: str = "tesseract",
+                        ocr_timeout: int = 600) -> tuple[list[dict[str, Any]], dict[str, Path]]:
     events: list[dict[str, Any]] = []
     image_paths: dict[str, Path] = {}
     tables = page.find_tables().tables
@@ -653,7 +655,10 @@ def extract_page_events(page: fitz.Page, page_number: int, repeated: set[str], i
 
     image_index = 0
     textpage = None
-    if use_ocr and len(page.get_text().strip()) < 40:
+    native_text = page.get_text().strip()
+    native_needs_ocr, quality_reasons = page_quality_needs_ocr(native_text)
+    run_tesseract = use_ocr and ocr_mode == "tesseract" and (len(native_text) < 40)
+    if run_tesseract:
         try:
             textpage = page.get_textpage_ocr(language="ind+eng", dpi=300, full=True)
         except Exception as exc:
@@ -742,6 +747,22 @@ def extract_page_events(page: fitz.Page, page_number: int, repeated: set[str], i
                        "_bbox": (rect.x0, rect.y0, rect.x1, rect.y1)})
 
     events = _reading_order_keyed(events, page.rect.width)
+    extracted_text = "\\n".join(event.get("text", "") for event in events if event["kind"] == "text")
+    if native_needs_ocr:
+        for event in events:
+            event.setdefault("_quality_reasons", quality_reasons)
+    if use_ocr and ocr_mode == "unlimited" and native_needs_ocr:
+        rendered = page.get_pixmap(matrix=fitz.Matrix(300 / 72, 300 / 72), alpha=False)
+        try:
+            ocr_text = parse_page_image(
+                rendered.tobytes("png"), timeout=ocr_timeout, page_number=page_number
+            )
+        except Exception:
+            raise
+        events = [{"kind": "text", "text": ocr_text, "y": 0.0, "x": 0.0,
+                   "source_order": 0, "_bbox": tuple(page.rect),
+                   "_ocr_provider": "unlimited-ocr-2",
+                   "_quality_reasons": quality_reasons}]
     return events, image_paths
 
 
@@ -1139,10 +1160,13 @@ def convert_one(pdf_path: Path, output_path: Path, args: argparse.Namespace, run
             group: dict[int, list[dict[str, Any]]] = {}
             for page_number in page_ids:
                 events, extracted = extract_page_events(
-                    pdf[page_number - 1], page_number, repeated, image_dir, use_ocr=args.ocr
+                    pdf[page_number - 1], page_number, repeated, image_dir,
+                    use_ocr=args.ocr, ocr_mode=args.ocr_engine, ocr_timeout=args.ocr_timeout,
                 )
                 group[page_number] = events
                 images.update(extracted)
+                if any(event.get("_ocr_provider") == "unlimited-ocr-2" for event in events):
+                    warnings.append(f"Page {page_number}: transcribed with Unlimited-OCR-2 (visual OCR path).")
                 if not any(event["kind"] in {"text", "table"} for event in events):
                     warnings.append(
                         f"Page {page_number} has no extractable text/table; scanned source may need OCR."
@@ -1264,13 +1288,19 @@ def main() -> int:
     parser.add_argument("--pages-per-call", type=int, default=2)
     parser.add_argument("--timeout", type=int, default=300, help="Codex CLI timeout, seconds")
     parser.add_argument("--allow-fallback", action="store_true", help="Explicitly allow low-confidence local extraction when an LLM request fails")
-    parser.add_argument("--ocr", action="store_true", help="OCR scan-only pages with local Tesseract (Indonesian + English language packs required)")
+    parser.add_argument("--ocr", action="store_true", help="Enable optional OCR for pages with low native-text quality.")
+    parser.add_argument("--ocr-engine", choices=("tesseract", "unlimited"), default=os.getenv("STRUCTURARAG_OCR_ENGINE", "tesseract"), help="OCR backend: local Tesseract or external Unlimited-OCR-2 SGLang endpoint.")
+    parser.add_argument("--ocr-timeout", type=int, default=int(os.getenv("STRUCTURARAG_UOCR_TIMEOUT", "600")), help="Unlimited-OCR request timeout in seconds.")
     parser.add_argument("--vision", action="store_true", help="Send rendered page images to OpenAI for visual layout/table interpretation (image tokens may add cost)")
     parser.add_argument("--overwrite", action="store_true")
     parser.add_argument("--limit", type=int, help="Process at most N PDFs (for a controlled pilot)")
     args = parser.parse_args()
     if args.pages_per_call < 1:
         parser.error("--pages-per-call must be >= 1")
+    if args.ocr_timeout < 1:
+        parser.error("--ocr-timeout must be >= 1")
+    if args.ocr_engine == "unlimited" and args.ocr and not os.getenv("STRUCTURARAG_UOCR_BASE_URL"):
+        parser.error("Set STRUCTURARAG_UOCR_BASE_URL before using --ocr --ocr-engine unlimited.")
     if args.chunk_max_chars < 300:
         parser.error("--chunk-max-chars harus minimal 300.")
     if args.limit is not None and args.limit < 1:
