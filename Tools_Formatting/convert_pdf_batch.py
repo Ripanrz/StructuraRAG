@@ -21,8 +21,12 @@ import sys
 import tempfile
 import urllib.error
 import urllib.request
-from Tools_Formatting.unlimited_ocr import parse_page_image, page_quality_needs_ocr
 from collections import Counter
+
+try:
+    from Tools_Formatting.unlimited_ocr import parse_page_image, page_quality_needs_ocr
+except ModuleNotFoundError:  # Support direct execution: python Tools_Formatting/convert_pdf_batch.py
+    from unlimited_ocr import parse_page_image, page_quality_needs_ocr
 from pathlib import Path
 from typing import Any
 
@@ -747,7 +751,6 @@ def extract_page_events(page: fitz.Page, page_number: int, repeated: set[str], i
                        "_bbox": (rect.x0, rect.y0, rect.x1, rect.y1)})
 
     events = _reading_order_keyed(events, page.rect.width)
-    extracted_text = "\\n".join(event.get("text", "") for event in events if event["kind"] == "text")
     if native_needs_ocr:
         for event in events:
             event.setdefault("_quality_reasons", quality_reasons)
