@@ -190,6 +190,10 @@ Use the .chunks.jsonl file as structured input for your downstream embedding and
 
 StructuraRAG can use a separately hosted Baidu Unlimited-OCR-2 SGLang endpoint for visually complex or poorly extracted pages. It is an optional GPU-backed service, not a dependency bundled into the desktop or Vercel runtime. Configure `STRUCTURARAG_UOCR_BASE_URL` (for example `http://127.0.0.1:10000/v1`) and optionally `STRUCTURARAG_UOCR_MODEL` / `STRUCTURARAG_UOCR_API_KEY`, then run with `--ocr --ocr-engine unlimited`. Only pages flagged by the quality heuristic are sent to the endpoint. See [Unlimited-OCR integration notes](docs/UNLIMITED_OCR.md).
 
+### Unlimited-OCR-2 visual OCR
+
+StructuraRAG can use a separately hosted Baidu Unlimited-OCR-2 SGLang endpoint for visually complex or poorly extracted pages. It is an optional GPU-backed service, not a dependency bundled into the desktop or Vercel runtime. Configure `STRUCTURARAG_UOCR_BASE_URL` (for example `http://127.0.0.1:10000/v1`) and optionally `STRUCTURARAG_UOCR_MODEL` / `STRUCTURARAG_UOCR_API_KEY`, then run with `--ocr --ocr-engine unlimited`. Only pages flagged by the quality heuristic are sent to the endpoint. See [Unlimited-OCR integration notes](docs/UNLIMITED_OCR.md).
+
 ### Ollama / OpenAI-compatible endpoint
 
 ~~~powershell
