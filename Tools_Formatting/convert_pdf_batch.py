@@ -761,12 +761,19 @@ def extract_page_events(page: fitz.Page, page_number: int, repeated: set[str], i
             ocr_text = parse_page_image(
                 rendered.tobytes("png"), timeout=ocr_timeout, page_number=page_number
             )
-        except Exception:
-            raise
-        events = [{"kind": "text", "text": ocr_text, "y": 0.0, "x": 0.0,
-                   "source_order": 0, "_bbox": tuple(page.rect),
-                   "_ocr_provider": "unlimited-ocr-2",
-                   "_quality_reasons": quality_reasons}]
+            if len(normalized(ocr_text)) < 20:
+                raise RuntimeError("OCR returned unusually little text.")
+        except Exception as exc:
+            if not events:
+                raise RuntimeError(f"Unlimited-OCR failed on page {page_number}: {exc}") from exc
+            # Keep native blocks/tables if the remote OCR is unavailable.
+            for event in events:
+                event.setdefault("_ocr_warning", str(exc))
+        else:
+            events = [{"kind": "text", "text": ocr_text, "y": 0.0, "x": 0.0,
+                       "source_order": 0, "_bbox": tuple(page.rect),
+                       "_ocr_provider": "unlimited-ocr-2",
+                       "_quality_reasons": quality_reasons}]
     return events, image_paths
 
 
