@@ -21,8 +21,12 @@ import sys
 import tempfile
 import urllib.error
 import urllib.request
-from Tools_Formatting.unlimited_ocr import parse_page_image, page_quality_needs_ocr
 from collections import Counter
+
+try:
+    from Tools_Formatting.unlimited_ocr import parse_page_image, page_quality_needs_ocr
+except ModuleNotFoundError:  # Support direct execution: python Tools_Formatting/convert_pdf_batch.py
+    from unlimited_ocr import parse_page_image, page_quality_needs_ocr
 from pathlib import Path
 from typing import Any
 
@@ -658,6 +662,7 @@ def extract_page_events(page: fitz.Page, page_number: int, repeated: set[str], i
     native_text = page.get_text().strip()
     native_needs_ocr, quality_reasons = page_quality_needs_ocr(native_text)
     run_tesseract = use_ocr and ocr_mode == "tesseract" and (len(native_text) < 40)
+    run_unlimited = use_ocr and ocr_mode == "unlimited" and native_needs_ocr
     if run_tesseract:
         try:
             textpage = page.get_textpage_ocr(language="ind+eng", dpi=300, full=True)
@@ -747,22 +752,28 @@ def extract_page_events(page: fitz.Page, page_number: int, repeated: set[str], i
                        "_bbox": (rect.x0, rect.y0, rect.x1, rect.y1)})
 
     events = _reading_order_keyed(events, page.rect.width)
-    extracted_text = "\\n".join(event.get("text", "") for event in events if event["kind"] == "text")
     if native_needs_ocr:
         for event in events:
             event.setdefault("_quality_reasons", quality_reasons)
-    if use_ocr and ocr_mode == "unlimited" and native_needs_ocr:
+    if run_unlimited:
         rendered = page.get_pixmap(matrix=fitz.Matrix(300 / 72, 300 / 72), alpha=False)
         try:
             ocr_text = parse_page_image(
                 rendered.tobytes("png"), timeout=ocr_timeout, page_number=page_number
             )
-        except Exception:
-            raise
-        events = [{"kind": "text", "text": ocr_text, "y": 0.0, "x": 0.0,
-                   "source_order": 0, "_bbox": tuple(page.rect),
-                   "_ocr_provider": "unlimited-ocr-2",
-                   "_quality_reasons": quality_reasons}]
+            if len(normalized(ocr_text)) < 20:
+                raise RuntimeError("OCR returned unusually little text.")
+        except Exception as exc:
+            if not events:
+                raise RuntimeError(f"Unlimited-OCR failed on page {page_number}: {exc}") from exc
+            # Keep native blocks/tables if the remote OCR is unavailable.
+            for event in events:
+                event.setdefault("_ocr_warning", str(exc))
+        else:
+            events = [{"kind": "text", "text": ocr_text, "y": 0.0, "x": 0.0,
+                       "source_order": 0, "_bbox": tuple(page.rect),
+                       "_ocr_provider": "unlimited-ocr-2",
+                       "_quality_reasons": quality_reasons}]
     return events, image_paths
 
 
@@ -1167,6 +1178,9 @@ def convert_one(pdf_path: Path, output_path: Path, args: argparse.Namespace, run
                 images.update(extracted)
                 if any(event.get("_ocr_provider") == "unlimited-ocr-2" for event in events):
                     warnings.append(f"Page {page_number}: transcribed with Unlimited-OCR-2 (visual OCR path).")
+                for event in events:
+                    if event.get("_ocr_warning"):
+                        warnings.append(f"Page {page_number}: Unlimited-OCR failed; native extraction retained ({event['_ocr_warning']}).")
                 if not any(event["kind"] in {"text", "table"} for event in events):
                     warnings.append(
                         f"Page {page_number} has no extractable text/table; scanned source may need OCR."
