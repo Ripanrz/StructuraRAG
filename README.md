@@ -121,7 +121,9 @@ Rule-Based requires no login, API key, local model, or hosted inference endpoint
 | --base-url URL | Base URL for the direct OpenAI Responses API adapter. |
 | --timeout SECONDS | Timeout for providers that use the option. Default 300. |
 | --allow-fallback | Opt into low-confidence heuristic fallback when an AI request fails. The manifest records a warning. |
-| --ocr | OCR pages with fewer than 40 extractable text characters. Requires Tesseract and ind + eng language data. |
+| --ocr | Enable OCR fallback for pages whose native text layer appears low quality. |
+| --ocr-engine tesseract / unlimited | Select local Tesseract or remote Baidu Unlimited-OCR-2. Default: tesseract. |
+| --ocr-timeout N | Timeout for Unlimited-OCR-2 requests in seconds. |
 | --vision | Send rendered page images to the direct OpenAI adapter. Only valid with --provider openai; may increase data transfer and cost. |
 | --overwrite | Replace existing DOCX outputs and sidecars. Without it, existing DOCX files are skipped. |
 | --limit N | Process at most N PDFs, sorted by filename. Must be at least 1. |
@@ -183,6 +185,10 @@ Use the .chunks.jsonl file as structured input for your downstream embedding and
 | AI Lokal | local | Optional endpoint bearer token | Calls Ollama or another OpenAI-compatible /chat/completions endpoint. |
 | OpenAI API adapter | openai | OpenAI API credential | Direct OpenAI Responses API adapter for developer use. |
 | Codex CLI adapter | codex | Local Codex CLI sign-in | Compatibility adapter for local CLI workflows. |
+
+### Unlimited-OCR-2 visual OCR
+
+StructuraRAG can use a separately hosted Baidu Unlimited-OCR-2 SGLang endpoint for visually complex or poorly extracted pages. It is an optional GPU-backed service, not a dependency bundled into the desktop or Vercel runtime. Configure `STRUCTURARAG_UOCR_BASE_URL` (for example `http://127.0.0.1:10000/v1`) and optionally `STRUCTURARAG_UOCR_MODEL` / `STRUCTURARAG_UOCR_API_KEY`, then run with `--ocr --ocr-engine unlimited`. Only pages flagged by the quality heuristic are sent to the endpoint. See [Unlimited-OCR integration notes](docs/UNLIMITED_OCR.md).
 
 ### Ollama / OpenAI-compatible endpoint
 
